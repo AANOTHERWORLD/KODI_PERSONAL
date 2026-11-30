@@ -1,6 +1,6 @@
 {
   "_comment": "State for the daily KODI_PERSONAL upstream monitor (a scheduled task). Holds the upstream versions and source commits last reviewed against the build. The monitor compares live upstream against this, reports the difference, and moves the baseline forward after each run. This branch is never merged into main; devices never read it. Values of null mean the host could not be reached from the monitor's environment and must be checked on device.",
-  "last_run": "2026-11-28",
+  "last_run": "2026-11-29",
   "build_version_reviewed": "0.9.8",
   "addons": {
     "plugin.video.themoviedb.helper": "6.22.7",
@@ -19,7 +19,7 @@
   "source_commits": {
     "jurialmunkey/plugin.video.themoviedb.helper": "9608e35b8ff719b7e9755725fb04c02e31cf1ab4",
     "jurialmunkey/skin.arctic.fuse.3": "486d5ba9ba5353e492836aab2ba8a76f7850308f",
-    "jurialmunkey/script.skinvariables": "750a420cd9fbd840c975d44a3185b62df01bf881",
+    "jurialmunkey/script.skinvariables": "d3ac1b21f56233c2dac35a939ad217b603035bfa",
     "jurialmunkey/script.module.tmdbhelper.sync.trakt": "fafa099df0cc4c394c7f831c204da9978c35d459",
     "jurialmunkey/script.module.jurialmunkey": "17ddb8f090daed77ff4631ab946d7b521002c96f"
   },
@@ -42,6 +42,7 @@
     "Low 2026-11-21: AF3 3.5.7 moved the ratings line to SkinVariables menus (ratingsmovies/ratingstvshows/ratingsepisodes) with a one-time migration from CustomRating.* strings. The build's customrating.* entries in skin_settings.json now only feed that migration (same Trakt, Metacritic order as the new defaults). Retire them in a later service version or ship a ratings menu if a different order is wanted. The service must keep leaving skinvariables-shortcut-ratings*.json nodes alone.",
     "Watch 2026-11-24: service 0.9.7 rewrites AF3 shortcuts/generator/data/base/home_hubs.xml left/right positions. Each AF3 release: confirm the file and the positions regex still match (3.5.10: unchanged, stock 0123/4567). 3.5.11 piers: unchanged. 2026-11-26 omega 3.5.11 source: unchanged. 2026-11-28 omega 3.5.12 released: unchanged.",
     "Low 2026-11-24: AF3 3.5.10 ratings line is strict by default (no fallback to the next rating unless Ratings.EnablePreferences). Add ratings.enablepreferences to skin_settings.json bools if Jamel wants the old fallback. Also new: Skin.FlixArt.Visibility (Off/RowOnly) as a possible memory saver on hub pages; Simple hub layout (wait for piers fix #572).",
-    "Watch 2026-11-28: AF3 omega gets rebuilt on piers (force-pushed) so source baselines can vanish; diff released zips when that happens. Source baseline is omega 486d5ba (3.5.12 released, = piers 3748977 plus xbmc.gui 5.17.0 and plot label backports). Piers ad88093 has four unreleased commits (tvshow info line duration options, plex marker fix, info/upnext overlap fix)."
+    "Watch 2026-11-28: AF3 omega gets rebuilt on piers (force-pushed) so source baselines can vanish; diff released zips when that happens. Source baseline is omega 486d5ba (3.5.12 released, = piers 3748977 plus xbmc.gui 5.17.0 and plot label backports). Piers ad88093 has four unreleased commits (tvshow info line duration options, plex marker fix, info/upnext overlap fix). 2026-11-29: omega still 486d5ba; piers now e3f39df (nine unreleased commits, incl. info line hidden during playback unless VideoPlayer.Content is movies or episodes; if the OSD info line goes blank on the Shield after the omega backport, that is why).",
+    "Watch 2026-11-29: SkinVariables nexus d3ac1b2 (unreleased) fixes a viewtypes preview ListItem crash at script exit (#103). No build impact; confirm write_menu and buildtemplate unchanged when it ships."
   ]
 }
