@@ -1,6 +1,6 @@
 {
   "_comment": "State for the daily KODI_PERSONAL upstream monitor (a scheduled task). Holds the upstream versions and source commits last reviewed against the build. The monitor compares live upstream against this, reports the difference, and moves the baseline forward after each run. This branch is never merged into main; devices never read it. Values of null mean the host could not be reached from the monitor's environment and must be checked on device.",
-  "last_run": "2026-12-05",
+  "last_run": "2026-12-06",
   "build_version_reviewed": "0.9.8",
   "addons": {
     "plugin.video.themoviedb.helper": "6.22.7",
@@ -17,7 +17,7 @@
     "script.module.magneto": null
   },
   "source_commits": {
-    "jurialmunkey/plugin.video.themoviedb.helper": "317f4efe070528cebf80d905f03dd77312d70107",
+    "jurialmunkey/plugin.video.themoviedb.helper": "7e0b8c02f06f5e7ea1bc8b0849f3e9bb03fa6472",
     "jurialmunkey/skin.arctic.fuse.3": "53efad003d62fac513914330e387f814e0c75d57",
     "jurialmunkey/script.skinvariables": "7d0ce4471bd12fcfa6af2223ed59a68e8ed74ec7",
     "jurialmunkey/script.module.tmdbhelper.sync.trakt": "fafa099df0cc4c394c7f831c204da9978c35d459",
@@ -47,6 +47,7 @@
     "Watch 2026-11-30: AF3 3.6.0 info line and info-tag flags are hidden during playback unless VideoPlayer.Content is movies or episodes, and hidden for dbtype video items (InfoLine.video.* settings removed). If the OSD info line or flags go blank for Red Light playback on the Shield, that is the cause, not the build. 2026-12-03: 3.6.3 adds Live TV (VideoPlayer.Content livetv and PVR items with a channel) to the info line, flags and ratings, with new InfoLine.pvr.* settings; movies and episodes unchanged.",
     "Low 2026-11-30: AF3 3.6.0 info-tag flags (codec, HDR, aspect, channels, audio, 3D) now follow Ratings.EnableColor (color or new monochrome set). The build sets ratings.enablecolor false, so flags turn monochrome on 3.6.0 (were always color). Matches the monochrome ratings look; set ratings.enablecolor true only if Jamel wants coloured flags and ratings back.",
     "Resolved 2026-12-01: AF3 3.6.1 swaps resource.font.robotocjksc for resource.font.inter.unicode 0.0.2, published in jurialmunkey repo/zips (aggregated, no version gate). Resolves. If AF3 3.6.1 fails to install on the Shield with a missing dependency, check that dir first.",
-    "Low 2026-12-02: AF3 3.6.2 makes the widget Play action and Browse action one global setting (Skin settings, Widgets: HomeSwitcher.home.PlayAction / BrowseAction) and drops the per-hub HomeSwitcher.110x.PlayAction/BrowseAction strings. The build sets none of these. They only affect library-type items, so TMDb Helper rows are untouched. Any per-hub value set by hand on the Shield is now ignored; only the home value applies."
+    "Low 2026-12-02: AF3 3.6.2 makes the widget Play action and Browse action one global setting (Skin settings, Widgets: HomeSwitcher.home.PlayAction / BrowseAction) and drops the per-hub HomeSwitcher.110x.PlayAction/BrowseAction strings. The build sets none of these. They only affect library-type items, so TMDb Helper rows are untouched. Any per-hub value set by hand on the Shield is now ignored; only the home value applies.",
+    "Watch 2026-12-06: TMDb Helper nexus 7e0b8c02 (unreleased) adds a 7 day cooldown for TMDb ID lookups that return no result (new cooldown table in ItemQueries.db). No build impact. Once released, a new title TMDb has not indexed yet can stay missing from rows for up to 7 days; not a build fault."
   ]
 }
