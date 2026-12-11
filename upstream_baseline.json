@@ -1,6 +1,6 @@
 {
   "_comment": "State for the daily KODI_PERSONAL upstream monitor (a scheduled task). Holds the upstream versions and source commits last reviewed against the build. The monitor compares live upstream against this, reports the difference, and moves the baseline forward after each run. This branch is never merged into main; devices never read it. Values of null mean the host could not be reached from the monitor's environment and must be checked on device.",
-  "last_run": "2026-12-09",
+  "last_run": "2026-12-10",
   "build_version_reviewed": "0.9.8",
   "addons": {
     "plugin.video.themoviedb.helper": "6.22.8",
@@ -19,7 +19,7 @@
   "source_commits": {
     "jurialmunkey/plugin.video.themoviedb.helper": "4cd6d711218f3d1644d6846ac83cf08bb34afe4d",
     "jurialmunkey/skin.arctic.fuse.3": "48a319086bce8c09270e9a415d16bcad2d87deeb",
-    "jurialmunkey/script.skinvariables": "62e09ec15f00901f34c230ac9e1bf39a13e46b5e",
+    "jurialmunkey/script.skinvariables": "18d63b7ea5300272ec80965498e7c5bac2e5b87d",
     "jurialmunkey/script.module.tmdbhelper.sync.trakt": "bebac24336810d53de1894276124dc51b80e04f9",
     "jurialmunkey/script.module.jurialmunkey": "b0628ab958051d9fad1151fbe47854e2d2e1fd79",
     "jurialmunkey/script.module.tmdbhelper.sync.mdblist": "970e0c1"
@@ -52,6 +52,7 @@
     "Resolved 2026-12-08: TMDb Helper 6.22.8 released with the 7 day TMDb ID lookup cooldown (cooldown table created with CREATE TABLE IF NOT EXISTS in ItemQueries.db). A title TMDb has not indexed yet can stay missing from rows for up to 7 days; not a build fault.",
     "Resolved 2026-12-07: sync.mdblist 1.1.5 (floor TMDb Helper 6.21.3, met) keeps the latest last_watched_at for MDbList shows and episodes and normalises playback progress to float. apikey setting and the mdblist_streamingchart route unchanged. Build uses MDbList only for Top Streaming rows (watched/watchlist are Trakt), so no impact.",
     "Low 2026-12-08: AF3 3.7.1 adds expanded wall view types 515 (poster) and 555 (landscape) and moves the view selector to a SkinVariables scripted window (2.3.17). The build's viewtypes.json ids are all still defined except the known library/plugins songs = 508. Wall hubs now use *_Wall layouts and the Board style is gone from walls; the build's hubs are Standard with Poster widgets, so unaffected.",
-    "Low 2026-12-09: AF3 3.7.2 adds hub cycling from the edge widgets, only with HomeSwitcher.Vertical (build uses tabs, so unaffected; opt out is HomeSwitcher.DisableCycleHubs if the layout ever goes vertical). Skin settings now open as an icon group list with popups (SkinVariables 2.3.19 groups=popup); the build writes skin settings directly, so unaffected."
+    "Low 2026-12-09: AF3 3.7.2 adds hub cycling from the edge widgets, only with HomeSwitcher.Vertical (build uses tabs, so unaffected; opt out is HomeSwitcher.DisableCycleHubs if the layout ever goes vertical). Skin settings now open as an icon group list with popups (SkinVariables 2.3.19 groups=popup); the build writes skin settings directly, so unaffected.",
+    "Watch 2026-12-10: SkinVariables 2.3.20 (nexus 18d63b7, unreleased) removes run_settingsearch and skinsettings sliders and replaces popup/drilldown groups with a dialog mode; AF3 piers d197ae8 already floors it. Build uses neither. When 2.3.20 and the next AF3 omega ship, confirm write_menu, buildtemplate, home_hubs.xml and skin_settings.json ids again."
   ]
 }
