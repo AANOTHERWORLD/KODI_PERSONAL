@@ -95,6 +95,24 @@ def discover_path(cfg, tmdb_type, provider_id, sort_by, as_widget, extra=None):
     return url + widget_tail(cfg, as_widget)
 
 
+def provider_widget_path(cfg, section, widget):
+    media = widget["tmdb_type"]
+    source = widget.get("source")
+    if source == "mdblist":
+        return params_path(cfg, {
+            "info": "mdblist_userlist", "tmdb_type": media,
+            "list_id": section["mdblist_{}_id".format(media)],
+            "sort_by": widget["sort_by"], "sort_how": "asc",
+        }, as_widget=True)
+    if source == "justwatch":
+        return params_path(cfg, {
+            "info": "mdblist_streamingchart", "tmdb_type": media, "rank": 7,
+            "provider": section["chart_provider"], "country": cfg["watch_region"],
+        }, as_widget=True)
+    return discover_path(cfg, media, section["provider_id"], widget["sort_by"],
+                         as_widget=True, extra=widget.get("extra"))
+
+
 def info_path(cfg, info, tmdb_type, as_widget):
     # TMDb Helper info list (the lean Trakt row form).
     url = "{tmdbh}?info={info}&tmdb_type={t}".format(
@@ -155,11 +173,9 @@ def build():
             written.add(fname)
 
         elif kind == "provider":
-            pid = section["provider_id"]
             items = []
             for r in cfg["full_provider_rows"]:
-                p = discover_path(cfg, r["tmdb_type"], pid, r["sort_by"], as_widget=True,
-                                  extra=r.get("extra"))
+                p = provider_widget_path(cfg, section, r)
                 items.append(row(r["label"], p, guid_for(slot, r["label"])))
             fname = "{}{}widgets.json".format(FILE_PREFIX, slot)
             write_menu(fname, items)

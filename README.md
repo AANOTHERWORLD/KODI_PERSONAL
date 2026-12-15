@@ -60,11 +60,10 @@ the build on purpose.
   build already selects Trakt as TMDb Helper's sync source. TMDb Helper's token
   powers Continue Watching, Up Next, New From My Shows and the watchlist in For
   You, and the recommendation rows in Discover.
-- **MDbList**: nothing to do. The setup service applies the MDbList API key
-  to the TMDb Helper MDbList provider add-on (stored in mdblist_settings.json;
-  this repo is public, so treat that key as
-  public and regenerate it at mdblist.com if it is ever abused). It powers the
-  Top Streaming Today rows in Discover and the extra ratings.
+- **MDbList**: existing devices keep their configured API key. On a new device,
+  add your key in the TMDb Helper MDbList provider add-on. It powers the
+  provider discovery rows, Discover's Top Streaming Today rows, and extra
+  ratings. The current package does not ship a key.
 - **Debrid (Premiumize)**: authorize it in ResolveURL settings (Universal
   Resolvers > Premiumize). Red Light is the source layer and plays through it.
 
@@ -103,3 +102,21 @@ Edit once, push once, and every device follows.
   `addon_data/service.kodipersonal.setup/kodipersonal.log`. On Android that is
   under `Android/data/org.xbmc.kodi/files/.kodi/userdata/`. Look there to see
   what it applied, or for a dependency or copy warning.
+
+## Provider discovery rows
+
+The provider hubs use the respective MDBList catalog for **New Movies** (first
+digital release, not the date an older title joined a service) and **Latest
+Series** (last aired episode, including returning shows). These two rows inherit
+the MDBList catalogs' inclusion rules and limits. **Trending Series** and
+**Trending Movies** use the weekly JustWatch U.S. chart for that provider, up to
+20 chart entries before TMDb ID matching. **Top Rated**, Discover and For You
+retain their prior sources. The settings and API key remain per the existing
+MDBList provider setup.
+
+Validate a candidate on Kodi before release: open all five provider hubs, verify
+that Latest Series includes a returning show also near the top of its MDBList
+catalog, then compare both Trending rows with the corresponding provider on the
+official JustWatch chart. Do not infer availability of older catalog additions
+from the first digital release date. Run the local route test with
+`python3 -m unittest discover -s _tools`.

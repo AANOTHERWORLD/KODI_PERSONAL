@@ -52,7 +52,7 @@ LOGFILE = os.path.join(PROFILE, 'kodipersonal.log')
 
 # Service version. addon.xml is authoritative (ADDON_VERSION above); this mirrors
 # it for logging and is bumped alongside it.
-SERVICE_VERSION = '0.9.8'
+SERVICE_VERSION = '0.9.9'
 
 # Device-tier profiles. RAM is detected at startup and device profile is chosen
 # to balance texture quality against memory pressure. Lite profile is 2-3 GB devices
@@ -383,7 +383,7 @@ def apply_trakt_module_settings():
 
 
 def apply_mdblist_settings():
-    # MDbList API key for the MDbList provider add-on (TMDb Helper 6.20+).
+    # Deliberately preserve the existing key in the MDBList provider add-on.
     return _apply_addon_settings_file('mdblist_settings.json', 'TMDb Helper MDbList module')
 
 
@@ -1835,6 +1835,19 @@ def patch_trakt_calendar_limit():
         return False
 
 
+def patch_mdblist_provider_charts():
+    try:
+        from resources.lib.mdblist_provider_charts import apply
+        addon = xbmcaddon.Addon(MDBLIST_MODULE_ID)
+        applied = apply(xbmcvfs.translatePath(addon.getAddonInfo('path')))
+        if applied:
+            log('Enabled provider-specific JustWatch charts in TMDb Helper.')
+        return applied
+    except Exception as exc:
+        log('MDBList provider chart patch not applied: {}'.format(exc), xbmc.LOGWARNING)
+        return False
+
+
 def refresh_tmdbhelper_widgets():
     # Bump TMDb Helper's widget reload property, which every For You widget path
     # includes, so Kodi re-requests the lists and picks up the patched params
@@ -1976,7 +1989,8 @@ def hourly_maintenance(monitor):
     # Run both patches before refreshing so a pass that changes both reloads once.
     trakt_ids_changed = patch_trakt_identifiers_session()
     calendar_changed = patch_trakt_calendar_limit()
-    if trakt_ids_changed or calendar_changed:
+    provider_charts_changed = patch_mdblist_provider_charts()
+    if trakt_ids_changed or calendar_changed or provider_charts_changed:
         refresh_tmdbhelper_widgets()
     heal_menu_after_skin_update(monitor)
     log('Hourly maintenance end.')
@@ -1999,12 +2013,14 @@ def main():
     # Same window for the calendar limit patch, so New From My Shows is full on
     # the first widget pass.
     calendar_patch_changed = patch_trakt_calendar_limit()
+    provider_charts_patch_changed = patch_mdblist_provider_charts()
 
     # Give Kodi a moment to finish loading addons before we touch other addons.
     if monitor.waitForAbort(20):
         return
 
-    if episode_patch_changed or trakt_ids_patch_changed or calendar_patch_changed:
+    if (episode_patch_changed or trakt_ids_patch_changed or calendar_patch_changed
+            or provider_charts_patch_changed):
         refresh_tmdbhelper_widgets()
 
     # Clear corrupt cached addon packages first so any install the dependency
