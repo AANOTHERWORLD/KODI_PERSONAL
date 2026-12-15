@@ -60,11 +60,10 @@ the build on purpose.
   build already selects Trakt as TMDb Helper's sync source. TMDb Helper's token
   powers Continue Watching, Up Next, New From My Shows and the watchlist in For
   You, and the recommendation rows in Discover.
-- **MDbList**: nothing to do. The setup service applies the MDbList API key
-  to the TMDb Helper MDbList provider add-on (stored in mdblist_settings.json;
-  this repo is public, so treat that key as
-  public and regenerate it at mdblist.com if it is ever abused). It powers the
-  Top Streaming Today rows in Discover and the extra ratings.
+- **MDbList**: existing devices keep their configured API key. On a new device,
+  add your key in the TMDb Helper MDbList provider add-on. It powers the
+  provider discovery rows, Discover's Top Streaming Today rows, and extra
+  ratings. The current package does not ship a key.
 - **Debrid (Premiumize)**: authorize it in ResolveURL settings (Universal
   Resolvers > Premiumize). Red Light is the source layer and plays through it.
 

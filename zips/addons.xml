@@ -80,7 +80,7 @@
     <platform>all</platform>
     <license>SIL Open Font License 1.1</license>
   </extension>
-</addon><addon id="service.kodipersonal.setup" name="KODI Personal Setup" version="0.9.8" provider-name="AANOTHERWORLD">
+</addon><addon id="service.kodipersonal.setup" name="KODI Personal Setup" version="0.9.9" provider-name="AANOTHERWORLD">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="skin.arctic.fuse.3" version="0.0.1" />
@@ -101,10 +101,13 @@
   <extension point="xbmc.service" library="service.py" />
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Personal setup service for the lightweight build</summary>
-    <description lang="en_GB">Applies the personal build defaults, TMDb Helper behavior and the source player slot, on first run and after each update so every device stays consistent. Copies the ThoughtStream colour set and background, applies the curated AF3 skin settings and view types, and deploys the home menu (Discover, For You, and a page per provider: Netflix, Max, Apple TV+, Disney+, Prime Video) into Arctic Fuse 3 on every start so the look and menu self-heal after a skin update. Declares the build stack as dependencies so Kodi installs them automatically, and verifies them on startup, healing anything missing or disabled. Stores no secrets except the MDbList API key, by the owner's choice. Logs to its own profile folder.</description>
+    <description lang="en_GB">Applies the personal build defaults, TMDb Helper behavior and the source player slot, on first run and after each update so every device stays consistent. Copies the ThoughtStream colour set and background, applies the curated AF3 skin settings and view types, and deploys the home menu (Discover, For You, and a page per provider: Netflix, Max, Apple TV+, Disney+, Prime Video) into Arctic Fuse 3 on every start so the look and menu self-heal after a skin update. Declares the build stack as dependencies so Kodi installs them automatically, and verifies them on startup, healing anything missing or disabled. Credentials stay on the device. Logs to its own profile folder.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>v0.9.8
+    <news>v0.9.9
+- Improve discovery on Netflix, Max, Apple TV+, Disney+, and Prime Video. New Movies sorts the saved provider catalog by first digital release. Latest Series sorts by last aired episode, including returning series. Trending Series and Movies use the provider's U.S. weekly JustWatch chart. Top Rated, Discover and For You are unchanged.
+- Use the existing on-device MDBList key. This release does not embed or reset an API key; new devices must configure one in the MDBList provider add-on.
+v0.9.8
 - Fix Kodi hanging and then closing when browsing the hub pages after Max. It was running out of memory: TMDb Helper downloaded every background at original size (often 4K) and the full profile cached card art above Kodi's default size, so each page added 100 to 200 MB until Android closed Kodi. TMDb Helper artwork is now High instead of Highest, and full profile card art uses Kodi's default size (540 instead of 720). Measured on the Shield, Kodi now stays near 1 GB through every tab instead of passing 1.3 GB and being killed.
 - The art cache is cleared once on every device so all artwork re-caches at the new sizes. The first browse of each page afterwards is slower while art downloads again.
 v0.9.7

@@ -52,7 +52,7 @@ LOGFILE = os.path.join(PROFILE, 'kodipersonal.log')
 
 # Service version. addon.xml is authoritative (ADDON_VERSION above); this mirrors
 # it for logging and is bumped alongside it.
-SERVICE_VERSION = '0.9.8'
+SERVICE_VERSION = '0.9.9'
 
 # Device-tier profiles. RAM is detected at startup and device profile is chosen
 # to balance texture quality against memory pressure. Lite profile is 2-3 GB devices
@@ -383,7 +383,7 @@ def apply_trakt_module_settings():
 
 
 def apply_mdblist_settings():
-    # MDbList API key for the MDbList provider add-on (TMDb Helper 6.20+).
+    # Deliberately preserve the existing key in the MDBList provider add-on.
     return _apply_addon_settings_file('mdblist_settings.json', 'TMDb Helper MDbList module')
 
 
