@@ -23,11 +23,11 @@
       { "label": "Continue Movies",    "_comment": "Trakt playback progress for movies: started but not finished, most recently paused first.", "params": { "info": "trakt_ondeck", "tmdb_type": "movie" } },
       { "label": "Watchlist",          "params": { "info": "trakt_watchlist", "tmdb_type": "both" } }
     ]},
-    { "slot": "1102", "name": "Netflix",     "icon": "netflix.png",    "type": "provider", "provider_id": 8 },
-    { "slot": "1103", "name": "Max",         "icon": "tv.png",         "type": "provider", "provider_id": 1899 },
-    { "slot": "1104", "name": "Apple TV+",   "icon": "apple.png",      "type": "provider", "provider_id": 350 },
-    { "slot": "1106", "name": "Disney+",     "icon": "disneyplus.png", "type": "provider", "provider_id": 337 },
-    { "slot": "1107", "name": "Prime Video", "icon": "play.png",       "type": "provider", "provider_id": 9 }
+    { "slot": "1102", "name": "Netflix",     "icon": "netflix.png",    "type": "provider", "provider_id": 8, "mdblist_movie_id": 63077, "mdblist_tv_id": 63045, "chart_provider": "nfx" },
+    { "slot": "1103", "name": "Max",         "icon": "tv.png",         "type": "provider", "provider_id": 1899, "mdblist_movie_id": 63078, "mdblist_tv_id": 63047, "chart_provider": "mxx" },
+    { "slot": "1104", "name": "Apple TV+",   "icon": "apple.png",      "type": "provider", "provider_id": 350, "mdblist_movie_id": 65282, "mdblist_tv_id": 55638, "chart_provider": "atp" },
+    { "slot": "1106", "name": "Disney+",     "icon": "disneyplus.png", "type": "provider", "provider_id": 337, "mdblist_movie_id": 63081, "mdblist_tv_id": 63048, "chart_provider": "dnp" },
+    { "slot": "1107", "name": "Prime Video", "icon": "play.png",       "type": "provider", "provider_id": 9, "mdblist_movie_id": 63082, "mdblist_tv_id": 63049, "chart_provider": "amp" }
   ],
   "_search_widgets_comment": "Rows on the Search hub, in order. Overrides AF3's default set, which led with four local library rows (Movies, TV Shows, Albums, Artists) that are always empty on this streaming build and pushed the TMDb results below the fold. Paths are AF3's built-in DefaultSearch providers.",
   "search_widgets": [
@@ -43,12 +43,12 @@
     { "label": "Trending Series", "tmdb_type": "tv",    "sort_by": "popularity.desc" },
     { "label": "Latest Movies",   "tmdb_type": "movie", "sort_by": "primary_release_date.desc" }
   ],
-  "_full_provider_rows_comment": "One template for every provider page, so rows read the same on each service. 'extra' params are appended to the discover query. New rows use relative date windows (t-30 = 30 days ago, t = today) so they stay current with no maintenance: movies released in the last 30 days, and series with an episode aired in the last 14 days, which catches premieres and returning seasons. No rating or vote filters by choice, so Top Rated is a plain vote_average sort.",
+  "_full_provider_rows_comment": "Provider-page rows only. New Movies uses the first digital release of movies in the saved provider catalog (not the date an older title joined that service). Latest Series follows the last aired episode, including returning series. Trending uses the provider-specific JustWatch US seven-day chart; Top Rated remains TMDb.",
   "full_provider_rows": [
-    { "label": "New Movies",              "tmdb_type": "movie", "sort_by": "popularity.desc", "extra": { "primary_release_date.gte": "t-30", "primary_release_date.lte": "t" } },
-    { "label": "New and Returning Series","tmdb_type": "tv",    "sort_by": "popularity.desc", "extra": { "air_date.gte": "t-14", "air_date.lte": "t" } },
-    { "label": "Trending Series",         "tmdb_type": "tv",    "sort_by": "popularity.desc" },
-    { "label": "Trending Movies",         "tmdb_type": "movie", "sort_by": "popularity.desc" },
-    { "label": "Top Rated",               "tmdb_type": "movie", "sort_by": "vote_average.desc" }
+    { "label": "New Movies",      "tmdb_type": "movie", "source": "mdblist", "sort_by": "releasedigital" },
+    { "label": "Latest Series",   "tmdb_type": "tv",    "source": "mdblist", "sort_by": "last_air_date" },
+    { "label": "Trending Series", "tmdb_type": "tv",    "source": "justwatch" },
+    { "label": "Trending Movies", "tmdb_type": "movie", "source": "justwatch" },
+    { "label": "Top Rated",       "tmdb_type": "movie", "sort_by": "vote_average.desc" }
   ]
 }

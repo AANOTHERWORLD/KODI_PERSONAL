@@ -103,3 +103,21 @@ Edit once, push once, and every device follows.
   `addon_data/service.kodipersonal.setup/kodipersonal.log`. On Android that is
   under `Android/data/org.xbmc.kodi/files/.kodi/userdata/`. Look there to see
   what it applied, or for a dependency or copy warning.
+
+## Provider discovery rows
+
+The provider hubs use the respective MDBList catalog for **New Movies** (first
+digital release, not the date an older title joined a service) and **Latest
+Series** (last aired episode, including returning shows). These two rows inherit
+the MDBList catalogs' inclusion rules and limits. **Trending Series** and
+**Trending Movies** use the weekly JustWatch U.S. chart for that provider, up to
+20 chart entries before TMDb ID matching. **Top Rated**, Discover and For You
+retain their prior sources. The settings and API key remain per the existing
+MDBList provider setup.
+
+Validate a candidate on Kodi before release: open all five provider hubs, verify
+that Latest Series includes a returning show also near the top of its MDBList
+catalog, then compare both Trending rows with the corresponding provider on the
+official JustWatch chart. Do not infer availability of older catalog additions
+from the first digital release date. Run the local route test with
+`python3 -m unittest discover -s _tools`.
