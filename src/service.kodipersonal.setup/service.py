@@ -52,7 +52,7 @@ LOGFILE = os.path.join(PROFILE, 'kodipersonal.log')
 
 # Service version. addon.xml is authoritative (ADDON_VERSION above); this mirrors
 # it for logging and is bumped alongside it.
-SERVICE_VERSION = '0.9.9'
+SERVICE_VERSION = '0.9.10'
 
 # Device-tier profiles. RAM is detected at startup and device profile is chosen
 # to balance texture quality against memory pressure. Lite profile is 2-3 GB devices
@@ -700,13 +700,107 @@ AF3_HUB_POSITIONS = '01234567'
 AF3_STOCK_LEFT_TABS = 4
 AF3_HUBS_BACKUP = 'home_hubs.af3-original.xml'
 
+# AF3 3.8.0 sizes each text tab from a generated constant (home_menu_item_w_N, with
+# home_submenu_left_N for its submenu) instead of an auto width label. It only defines
+# them for its own tab positions 0-3, so the tabs we add at 4 and up would point at
+# constants that do not exist and lose their width. AF3 builds the constants from this
+# file; we add the missing positions by copying AF3's own entries for position 3, so
+# the font and padding always match the installed AF3 version.
+AF3_GENERATOR_RELPATH = os.path.join('shortcuts', 'skinvariables-generator.json')
+AF3_HUB_INCLUDE_RELPATH = os.path.join('shortcuts', 'generator', 'data', 'parts',
+                                       'hub_include.xmltemplate')
+AF3_GENERATOR_BACKUP = 'skinvariables-generator.af3-original.json'
+AF3_TAB_WIDTH_NAME = 'home_menu_item_w_'
+AF3_TAB_LOOKUPS = ('hub_label_', 'hub_disabled_')
+AF3_TAB_CONSTS = (AF3_TAB_WIDTH_NAME, 'home_submenu_left_')
+
 
 def _af3_hub_positions_re(name):
     return re.compile(r'(<list name="{}">\s*<value name="positions">)([0-9]*)(</value>)'.format(name))
 
 
+def _af3_tab_entry(value, position):
+    # Copy of one of AF3's position 3 entries, pointed at another menu position.
+    last = AF3_STOCK_LEFT_TABS - 1
+    text = json.dumps(value)
+    for name in AF3_TAB_LOOKUPS + AF3_TAB_CONSTS:
+        text = text.replace('{{{}{}}}'.format(name, last), '{{{}{}}}'.format(name, position))
+    return json.loads(text.replace('&index={}]'.format(last), '&index={}]'.format(position)))
+
+
+def _replace_file(path, data):
+    # Write through a temp file and swap it in, so an interrupted write can never
+    # leave AF3 with a broken file. Raises on failure with the original in place.
+    tmp = path + '.kodipersonal.tmp'
+    try:
+        with open(tmp, 'wb') as fh:
+            fh.write(data)
+        if not data or os.path.getsize(tmp) != len(data):
+            raise IOError('short write to {}'.format(tmp))
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def patch_af3_tab_widths(af3_path, tabs):
+    # Returns (ready, changed). ready is False when this AF3 needs width constants for
+    # the extra tabs and we could not add them, so the caller keeps AF3's own split.
+    template = _read_bytes(os.path.join(af3_path, AF3_HUB_INCLUDE_RELPATH)) or b''
+    if AF3_TAB_WIDTH_NAME.encode('utf-8') not in template:
+        log('Hub tab widths: this AF3 does not use width constants (before 3.8); '
+            'nothing to patch.')
+        return True, False
+    if tabs <= AF3_STOCK_LEFT_TABS:
+        log('Hub tab widths: {} tabs fit the constants AF3 defines; nothing to '
+            'patch.'.format(tabs))
+        return True, False
+    path = os.path.join(af3_path, AF3_GENERATOR_RELPATH)
+    try:
+        data = _read_bytes(path)
+        meta = json.loads(data.decode('utf-8'))
+        groups = ((meta['lookup'], AF3_TAB_LOOKUPS), (meta['consts'], AF3_TAB_CONSTS))
+        added = []
+        for group, names in groups:
+            for name in names:
+                source = group['{}{}'.format(name, AF3_STOCK_LEFT_TABS - 1)]
+                for position in range(AF3_STOCK_LEFT_TABS, tabs):
+                    key = '{}{}'.format(name, position)
+                    if key in group:
+                        continue
+                    entry = _af3_tab_entry(source, position)
+                    if entry == source:
+                        raise ValueError('{} does not refer to its menu position'.format(name))
+                    group[key] = entry
+                    added.append(key)
+    except Exception as exc:
+        log('Hub tab widths: {} is not in the expected format ({!r}); leaving it '
+            'alone.'.format(AF3_GENERATOR_RELPATH, exc), xbmc.LOGWARNING)
+        return False, False
+    if not added:
+        log('Hub tab widths: constants for {} tabs already defined.'.format(tabs))
+        return True, False
+    # Keep AF3's own file for reference and manual rollback. Only a file with none of
+    # our entries is AF3's original.
+    try:
+        if '{}{}'.format(AF3_TAB_WIDTH_NAME, AF3_STOCK_LEFT_TABS) in added:
+            backup = os.path.join(PROFILE, AF3_GENERATOR_BACKUP)
+            with open(backup, 'wb') as fh:
+                fh.write(data)
+            log('Hub tab widths: saved AF3 original to {}'.format(backup))
+    except Exception as exc:
+        log('Hub tab widths: could not save backup: {}'.format(exc), xbmc.LOGWARNING)
+    try:
+        _replace_file(path, json.dumps(meta, indent=4, ensure_ascii=False).encode('utf-8'))
+    except Exception as exc:
+        log('Hub tab widths: could not write {}: {}'.format(path, exc), xbmc.LOGERROR)
+        return False, False
+    log('Hub tab widths: added {} to {}.'.format(', '.join(added), AF3_GENERATOR_RELPATH))
+    return True, True
+
+
 def patch_af3_hub_tabs(hub_count):
-    # Returns True when the file was changed (caller forces a template rebuild).
+    # Returns True when a file was changed (caller forces a template rebuild).
     af3_path = resolve_af3_path()
     if not af3_path:
         log('Hub tabs: {} is not installed; skipping.'.format(AF3_ID))
@@ -728,12 +822,18 @@ def patch_af3_hub_tabs(hub_count):
             'format, leaving it alone.'.format(AF3_HUBS_DATA_RELPATH), xbmc.LOGWARNING)
         return False
     tabs = max(AF3_STOCK_LEFT_TABS, min(len(AF3_HUB_POSITIONS), int(hub_count)))
+    widths_ready, widths_changed = patch_af3_tab_widths(af3_path, tabs)
+    if not widths_ready:
+        # Icons for the last hubs are usable; tabs without a width are not.
+        log('Hub tabs: no widths for {} tabs; using the AF3 split of {} tabs plus '
+            'icons.'.format(tabs, AF3_STOCK_LEFT_TABS), xbmc.LOGWARNING)
+        tabs = AF3_STOCK_LEFT_TABS
     want_left, want_right = AF3_HUB_POSITIONS[:tabs], AF3_HUB_POSITIONS[tabs:]
     have_left, have_right = left_m.group(2), right_m.group(2)
     if (have_left, have_right) == (want_left, want_right):
         log('Hub tabs: AF3 already shows {} hubs as tabs (left {}, right {}); '
             'nothing to change.'.format(tabs, have_left, have_right or 'none'))
-        return False
+        return widths_changed
     new_text = left_re.sub(lambda m: m.group(1) + want_left + m.group(3), text, count=1)
     new_text = right_re.sub(lambda m: m.group(1) + want_right + m.group(3), new_text, count=1)
     # Keep AF3's own file once per AF3 version for reference and manual rollback.
@@ -761,10 +861,10 @@ def patch_af3_hub_tabs(hub_count):
                 os.remove(tmp)
         except Exception:
             pass
-        return False
-    log('Hub tabs: AF3 left/right split changed from {}/{} to {}/{} so all {} hubs '
-        'are text tabs.'.format(have_left, have_right or 'none', want_left,
-                                want_right or 'none', hub_count))
+        return widths_changed
+    log('Hub tabs: AF3 left/right split changed from {}/{} to {}/{} ({} tabs for '
+        '{} hubs).'.format(have_left, have_right or 'none', want_left,
+                           want_right or 'none', tabs, hub_count))
     return True
 
 
