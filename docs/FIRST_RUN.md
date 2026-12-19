@@ -6,13 +6,18 @@ minutes, mostly waiting. You install one thing; it pulls in everything else.
 ## Before you start
 
 - The device should be running Kodi 21 (Omega). A fresh Kodi is easiest.
-- You will sign into your own accounts (Trakt, Premiumize) at the end. Those are
-  never stored in the build, so you do this once per device.
+- You will sign into your own accounts (Trakt, Premiumize) and enter your
+  personal MDbList API key at the end. Credentials are never stored in the
+  build, so you do this once per device.
 
 ## Steps
 
 1. Kodi: Settings (the gear) > System > Add-ons > turn on **Unknown sources**,
-   and confirm the warning.
+   and confirm the warning. Set **Update official add-ons from** to **Any
+   repositories** and **Updates** to **Install updates automatically** before
+   installing the build. This allows its newer dependencies to install from
+   the personal repository; only enable this if you trust your configured
+   repositories.
 
 2. Settings > File manager > **Add source** > `<None>`, and type this exactly,
    including the slash at the end:
@@ -57,6 +62,14 @@ official Trakt add-on; the build disables it.
   add-on) and authorize the same Trakt account. This is what makes the personal
   rows work. The build already selects Trakt as TMDb Helper's sync source, so
   there is no provider setup to do.
+- **MDbList** (powers Discover's Top Streaming Today and four of the five rows
+  on each streaming-provider page): sign in to [mdblist.com](https://mdblist.com/)
+  and copy your personal API key from your account preferences. In Kodi, open
+  TMDb Helper's settings > Accounts > MDbList > **Open settings**. This opens
+  the TMDb Helper MDbList provider add-on. Under **MDbList API**, enter your
+  **MDbList API key**, confirm with OK, then restart Kodi once all account
+  connections are complete. Do not put the key in the repository or share it.
+  The build installs the provider but does not supply a key.
 - **Premiumize / debrid** (for playback): open ResolveURL settings > Universal
   Resolvers > Premiumize, and authorize it. Red Light plays through this.
 
@@ -65,7 +78,9 @@ official Trakt add-on; the build disables it.
 - The home shows Discover, For You, Netflix, Max, Apple TV+, Disney+, and Prime
   Video, with the warm ThoughtStream look. Every provider page has the same rows:
   New Movies, New and Returning Series, Trending Series, Trending Movies, Top
-  Rated.
+  Rated. Confirm the Top Streaming Shows/Movies Today and provider New Movies,
+  Latest Series and Trending rows actually populate after entering your MDbList
+  key. Confirm For You and Up Next populate after Trakt sync completes.
 - Wherever the clock shows in a header, the temperature follows it (for example
   3:45 PM • 72°F). Open-Meteo finds your location by IP on its first run; to
   change it, open Settings > Services > Weather > Settings for Open-Meteo.
@@ -75,6 +90,15 @@ official Trakt add-on; the build disables it.
   good.
 
 ## If something is off
+
+- **Discover's streaming charts or the provider lists show No Results, or TMDb
+  Helper reports an error:** Make sure the MDbList API key is set in TMDb Helper
+  settings > Accounts > MDbList > Open settings > MDbList API. On a fresh Kodi
+  install, a missing key can cause `AttributeError: 'NoneType' object has no
+  attribute 'get_response'` for `mdblist_userlist` or `mdblist_streamingchart` in
+  Kodi's log. The menu can be correct and Trakt Up Next can still work while
+  these rows fail. Enter your valid key, restart Kodi, and recheck the rows.
+  If the key is already configured, check the log for API errors or rate limits.
 
 - **No sources found when you press play:** Red Light's built-in scrapers need
   Premiumize authorised in ResolveURL (see Sign in). Magneto, the extra scraper
