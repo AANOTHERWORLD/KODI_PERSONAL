@@ -23,6 +23,9 @@ pulls in the whole stack, and the setup service applies the theme, menu, and
 settings on every start.
 
 1. Kodi: Settings > System > Add-ons > turn on **Unknown sources** and confirm.
+   Set **Update official add-ons from** to **Any repositories** and **Updates**
+   to **Install updates automatically** so the build's newer dependencies can
+   install. Only enable this if you trust your configured repositories.
 2. Settings > File manager > **Add source** > `<None>` and enter, with the
    trailing slash:
    ```
@@ -38,13 +41,13 @@ settings on every start.
    SkinVariables, the jurialmunkey module, Red Light, and ResolveURL. The setup service also re-checks the stack
    on every start and heals anything the installer missed.
 5. Set the skin to **Arctic Fuse 3** if it did not switch automatically
-   (Settings > Interface > Skin), then restart Kodi once. On that first start the
+   (Settings > Interface > Skin), then restart Kodi twice. On the first start the
    setup service applies the ThoughtStream colours and background, the home menu
    (Discover, For You, Netflix, Max, Apple TV+, Disney+, Prime Video), the skin settings, and the
-   view types.
+   view types. On the second start, it runs with everything active.
 
-That is the whole bootstrap. The only unavoidable manual step is installing the
-first zip in step 3; everything after it is automatic.
+That is the whole bootstrap. The setup service applies the build automatically;
+complete the per-device account connections below before checking the lists.
 
 ## Per-device sign-in (never stored in the repo)
 
@@ -61,9 +64,11 @@ the build on purpose.
   powers Continue Watching, Up Next, New From My Shows and the watchlist in For
   You, and the recommendation rows in Discover.
 - **MDbList**: existing devices keep their configured API key. On a new device,
-  add your key in the TMDb Helper MDbList provider add-on. It powers the
-  provider discovery rows, Discover's Top Streaming Today rows, and extra
-  ratings. The current package does not ship a key.
+  copy your personal API key from [mdblist.com](https://mdblist.com/) and enter
+  it in TMDb Helper settings > Accounts > MDbList > Open settings > MDbList API >
+  MDbList API key. Confirm with OK and restart Kodi after the account setup. It
+  powers four of five provider rows, Discover's Top Streaming Today rows, and
+  extra ratings. The package does not ship a key; never commit it to the repo.
 - **Debrid (Premiumize)**: authorize it in ResolveURL settings (Universal
   Resolvers > Premiumize). Red Light is the source layer and plays through it.
 
@@ -98,6 +103,10 @@ Edit once, push once, and every device follows.
   rebuild only when something changed.
 - **A required add-on is missing**: the setup service retries the dependency
   check on every start; you can also install it by hand from the repository.
+- **Streaming charts or provider rows show No Results**: confirm the API key
+  is configured in the MDbList provider add-on. A missing API key can produce
+  `NoneType` / `get_response` errors in Kodi's log while Trakt rows still work.
+  See [the first-run troubleshooting guide](docs/FIRST_RUN.md#if-something-is-off).
 - **Logs**: the setup service writes to its own profile folder,
   `addon_data/service.kodipersonal.setup/kodipersonal.log`. On Android that is
   under `Android/data/org.xbmc.kodi/files/.kodi/userdata/`. Look there to see
