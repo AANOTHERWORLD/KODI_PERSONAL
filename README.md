@@ -54,8 +54,8 @@ complete the per-device account connections below before checking the lists.
 Do these once on each device. They are personal credentials and are kept out of
 the build on purpose.
 
-- **Trakt**: authorize it in TMDb Helper (TMDb Helper settings > Accounts >
-  Trakt, which opens the TMDb Helper Trakt provider add-on; since TMDb Helper
+- **Trakt**: authorize it in TMDb Helper (TMDb Helper settings > Services >
+  Trakt settings, which opens the TMDb Helper Trakt provider add-on; since TMDb Helper
   6.20 the token lives there), and in Red Light (Red Light settings > Accounts >
   Trakt, then Yes to Trakt as the Watched Status Provider). Those are the only
   two Trakt connections the build uses, which fits Trakt's connected-app limit
@@ -64,9 +64,10 @@ the build on purpose.
   powers Continue Watching, Up Next, New From My Shows and the watchlist in For
   You, and the recommendation rows in Discover.
 - **MDbList**: existing devices keep their configured API key. On a new device,
-  copy your personal API key from [mdblist.com](https://mdblist.com/) and enter
-  it in TMDb Helper settings > Accounts > MDbList > Open settings > MDbList API >
-  MDbList API key. Confirm with OK and restart Kodi after the account setup. It
+  copy your existing key from [MDBList Preferences](https://mdblist.com/preferences/#api)
+  and enter it in TMDb Helper settings > Services > MDbList > Open settings >
+  MDbList API > MDbList API key. Confirm the keyboard entry, select Apply,
+  and restart Kodi after the account setup. It
   powers four of five provider rows, Discover's Top Streaming Today rows, and
   extra ratings. The package does not ship a key; never commit it to the repo.
 - **Debrid (Premiumize)**: authorize it in ResolveURL settings (Universal
@@ -78,6 +79,9 @@ Nothing to do by hand. Devices update add-ons from the repo on Kodi's normal
 schedule; to pull immediately use Settings > Add-ons > **Check for updates**.
 When the setup service updates, it reapplies the theme and rebuilds the menu on
 the next start, including migrating away from any old menu slots.
+
+For a known version baseline, upgrade checks and rollback guidance, see
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Changing the build (maintainer workflow)
 

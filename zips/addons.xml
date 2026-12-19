@@ -80,7 +80,7 @@
     <platform>all</platform>
     <license>SIL Open Font License 1.1</license>
   </extension>
-</addon><addon id="service.kodipersonal.setup" name="KODI Personal Setup" version="0.9.9" provider-name="AANOTHERWORLD">
+</addon><addon id="service.kodipersonal.setup" name="KODI Personal Setup" version="0.9.10" provider-name="AANOTHERWORLD">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="skin.arctic.fuse.3" version="0.0.1" />
@@ -104,7 +104,9 @@
     <description lang="en_GB">Applies the personal build defaults, TMDb Helper behavior and the source player slot, on first run and after each update so every device stays consistent. Copies the ThoughtStream colour set and background, applies the curated AF3 skin settings and view types, and deploys the home menu (Discover, For You, and a page per provider: Netflix, Max, Apple TV+, Disney+, Prime Video) into Arctic Fuse 3 on every start so the look and menu self-heal after a skin update. Declares the build stack as dependencies so Kodi installs them automatically, and verifies them on startup, healing anything missing or disabled. Credentials stay on the device. Logs to its own profile folder.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>v0.9.9
+    <news>v0.9.10
+- Fix overlapping Disney+ and Prime Video navigation labels in AF3 3.5 through 3.8.6. Extend the generator’s measured label widths and submenu offsets for every text hub; preserve existing upstream definitions and reapply after skin updates. No account settings or list routes changed.
+v0.9.9
 - Improve discovery on Netflix, Max, Apple TV+, Disney+, and Prime Video. New Movies sorts the saved provider catalog by first digital release. Latest Series sorts by last aired episode, including returning series. Trending Series and Movies use the provider's U.S. weekly JustWatch chart. Top Rated, Discover and For You are unchanged.
 - Use the existing on-device MDBList key. This release does not embed or reset an API key; new devices must configure one in the MDBList provider add-on.
 v0.9.8

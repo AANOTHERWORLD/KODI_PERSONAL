@@ -52,7 +52,7 @@ LOGFILE = os.path.join(PROFILE, 'kodipersonal.log')
 
 # Service version. addon.xml is authoritative (ADDON_VERSION above); this mirrors
 # it for logging and is bumped alongside it.
-SERVICE_VERSION = '0.9.9'
+SERVICE_VERSION = '0.9.10'
 
 # Device-tier profiles. RAM is detected at startup and device profile is chosen
 # to balance texture quality against memory pressure. Lite profile is 2-3 GB devices
@@ -730,10 +730,25 @@ def patch_af3_hub_tabs(hub_count):
     tabs = max(AF3_STOCK_LEFT_TABS, min(len(AF3_HUB_POSITIONS), int(hub_count)))
     want_left, want_right = AF3_HUB_POSITIONS[:tabs], AF3_HUB_POSITIONS[tabs:]
     have_left, have_right = left_m.group(2), right_m.group(2)
+    # AF3 also limits measured label widths to its four stock text slots.
+    # Add missing widths BEFORE returning for an already-patched split, or
+    # later tabs will share a zero-width slot and overlap. This also forces
+    # a rebuild on existing installations of the old split-only hotfix.
+    widths_changed = False
+    if tabs > AF3_STOCK_LEFT_TABS:
+        try:
+            from resources.lib.af3_hub_widths import apply
+            widths_changed = apply(os.path.join(
+                af3_path, 'shortcuts', 'skinvariables-generator.json'), tabs)
+            if widths_changed:
+                log('Hub tabs: added missing measured label widths and submenu offsets.')
+        except Exception as exc:
+            log('Hub tabs: width generator not patched: {}'.format(exc), xbmc.LOGWARNING)
+            return False
     if (have_left, have_right) == (want_left, want_right):
         log('Hub tabs: AF3 already shows {} hubs as tabs (left {}, right {}); '
             'nothing to change.'.format(tabs, have_left, have_right or 'none'))
-        return False
+        return widths_changed
     new_text = left_re.sub(lambda m: m.group(1) + want_left + m.group(3), text, count=1)
     new_text = right_re.sub(lambda m: m.group(1) + want_right + m.group(3), new_text, count=1)
     # Keep AF3's own file once per AF3 version for reference and manual rollback.
@@ -761,7 +776,7 @@ def patch_af3_hub_tabs(hub_count):
                 os.remove(tmp)
         except Exception:
             pass
-        return False
+        return widths_changed
     log('Hub tabs: AF3 left/right split changed from {}/{} to {}/{} so all {} hubs '
         'are text tabs.'.format(have_left, have_right or 'none', want_left,
                                 want_right or 'none', hub_count))
