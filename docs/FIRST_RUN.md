@@ -101,6 +101,12 @@ official Trakt add-on; the build disables it.
   Kodi's log. The menu can be correct and Trakt Up Next can still work while
   these rows fail. Enter your valid key, restart Kodi, and recheck the rows.
   If the key is already configured, check the log for API errors or rate limits.
+  A `ConnectionError: MDBList timeout` or `Read timed out` for
+  `api.mdblist.com` means Kodi did not receive an API response in time, not that
+  the key was rejected. Verify internet connectivity, allow the retry cooldown
+  to pass, and reopen a provider page. If Trakt also times out, investigate the
+  device's network connection before replacing credentials. Never include API
+  keys in shared log excerpts.
 
 - **No sources found when you press play:** Red Light's built-in scrapers need
   Premiumize authorised in ResolveURL (see Sign in). Magneto, the extra scraper
