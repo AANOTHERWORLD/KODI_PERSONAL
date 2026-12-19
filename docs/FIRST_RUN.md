@@ -58,16 +58,18 @@ official Trakt add-on; the build disables it.
   the Watched Status Provider, say Yes. Red Light is the only thing that scrobbles
   in this build, so without this step nothing gets marked watched.
 - **Trakt in TMDb Helper** (powers For You, Up Next, the calendar): open TMDb
-  Helper's settings > Accounts > Trakt (this opens the TMDb Helper Trakt provider
+  Helper's settings > Services > Trakt settings (called Accounts > Trakt in older
+  versions; this opens the TMDb Helper Trakt provider
   add-on) and authorize the same Trakt account. This is what makes the personal
   rows work. The build already selects Trakt as TMDb Helper's sync source, so
   there is no provider setup to do.
 - **MDbList** (powers Discover's Top Streaming Today and four of the five rows
   on each streaming-provider page): sign in to [mdblist.com](https://mdblist.com/)
-  and copy your personal API key from your account preferences. In Kodi, open
-  TMDb Helper's settings > Accounts > MDbList > **Open settings**. This opens
+  and copy your existing personal API key from [Preferences > API Access](https://mdblist.com/preferences/#api).
+  In Kodi, open TMDb Helper's settings > **Services** > MDbList > **Open settings**
+  (older versions may call this category Accounts). This opens
   the TMDb Helper MDbList provider add-on. Under **MDbList API**, enter your
-  **MDbList API key**, confirm with OK, then restart Kodi once all account
+  **MDbList API key**, confirm the keyboard entry, select **Apply**, then restart Kodi once all account
   connections are complete. Do not put the key in the repository or share it.
   The build installs the provider but does not supply a key.
 - **Premiumize / debrid** (for playback): open ResolveURL settings > Universal
@@ -93,7 +95,7 @@ official Trakt add-on; the build disables it.
 
 - **Discover's streaming charts or the provider lists show No Results, or TMDb
   Helper reports an error:** Make sure the MDbList API key is set in TMDb Helper
-  settings > Accounts > MDbList > Open settings > MDbList API. On a fresh Kodi
+  settings > Services > MDbList > Open settings > MDbList API (or Accounts in older versions). On a fresh Kodi
   install, a missing key can cause `AttributeError: 'NoneType' object has no
   attribute 'get_response'` for `mdblist_userlist` or `mdblist_streamingchart` in
   Kodi's log. The menu can be correct and Trakt Up Next can still work while
@@ -125,7 +127,7 @@ official Trakt add-on; the build disables it.
   Settings > Add-ons > Check for updates.
 - **A Trakt login dialog appears on every launch (and Up Next is empty):** TMDb
   Helper has lost its stored Trakt token (it drops it after repeated refresh
-  failures). Open TMDb Helper settings > Accounts > Trakt > authorise, once, following the
+  failures). Open TMDb Helper settings > Services > Trakt settings > authorise, once, following the
   code on screen. Up Next rebuilds on the next start. `kodipersonal.log` says
   `TMDb Helper has NO stored Trakt token` while this is the case.
 - **Up Next shows nothing (and Trakt is authorised):** TMDb Helper stored an empty sync. Open TMDb
