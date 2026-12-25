@@ -63,15 +63,30 @@ the build on purpose.
   build already selects Trakt as TMDb Helper's sync source. TMDb Helper's token
   powers Continue Watching, Up Next, New From My Shows and the watchlist in For
   You, and the recommendation rows in Discover.
-- **MDbList**: existing devices keep their configured API key. On a new device,
-  copy your existing key from [MDBList Preferences](https://mdblist.com/preferences/#api)
-  and enter it in TMDb Helper settings > Services > MDbList > Open settings >
-  MDbList API > MDbList API key. Confirm the keyboard entry, select Apply,
-  and restart Kodi after the account setup. It
-  powers four of five provider rows, Discover's Top Streaming Today rows, and
-  extra ratings. The package does not ship a key; never commit it to the repo.
+- **MDBList**: existing devices keep their configured API key. From setup
+  0.9.11 onward, use **KODI Personal Setup > Configure > MDBList pairing** on
+  both devices on the same private local network. Select **Share from a
+  configured device** on the existing device and **Receive on a new device**
+  on the new one. Enter only the displayed local address and one-time PIN;
+  compare the entire verification code, then approve on the sender.
+  The session expires after three minutes. Restart the receiver and check
+  both movie and TV streaming charts. See [private pairing](docs/MDBLIST_PAIRING.md).
+  If you cannot pair, enter your own key privately in TMDb Helper settings >
+  Services > MDbList > Open settings > MDbList API > MDbList API key, then Apply.
+  MDBList powers four of five provider rows, Discover's Top Streaming Today
+  rows, and extra ratings. No credentials are shipped or shared automatically.
 - **Debrid (Premiumize)**: authorize it in ResolveURL settings (Universal
   Resolvers > Premiumize). Red Light is the source layer and plays through it.
+
+## For You series autoplay (0.9.12)
+
+Start from any series-capable For You row: Continue Watching, Up Next, New From
+My Shows, or Watchlist. The setup retains that native row's original TV series
+order, continues aired unwatched episodes across seasons and advances to the
+next series only after proving catch-up. It does not re-list Up Next to infer
+the source. The existing autoplay safety settings remain; movies are unchanged.
+See [For You autoplay](docs/FOR_YOU_AUTOPLAY.md) for the private candidate,
+limitations, Trakt authorization requirements and testing checklist.
 
 ## Updating devices
 
@@ -133,3 +148,7 @@ catalog, then compare both Trending rows with the corresponding provider on the
 official JustWatch chart. Do not infer availability of older catalog additions
 from the first digital release date. Run the local route test with
 `python3 -m unittest discover -s _tools`.
+
+## KODI Personal Setup 0.9.12
+
+See [For You autoplay](docs/FOR_YOU_AUTOPLAY.md) for row behavior, compatibility, rollback and verification. [MDBList pairing](docs/MDBLIST_PAIRING.md) remains included.

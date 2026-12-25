@@ -65,9 +65,27 @@
         </setting>
       </group>
     </category>
+    <category id="mdblist_pairing" label="MDBList pairing">
+      <group id="1">
+        <setting id="mdblist_pair_send" type="action" label="Share from a configured device">
+          <level>0</level>
+          <data>RunScript($CWD/pair_mdblist.py,send)</data>
+          <control type="button" format="action">
+            <close>true</close>
+          </control>
+        </setting>
+        <setting id="mdblist_pair_receive" type="action" label="Receive on a new device">
+          <level>0</level>
+          <data>RunScript($CWD/pair_mdblist.py,receive)</data>
+          <control type="button" format="action">
+            <close>true</close>
+          </control>
+        </setting>
+      </group>
+    </category>
     <category id="autoplay" label="Autoplay">
       <group id="1">
-        <setting id="autoplay_enabled" type="boolean" label="When a show is caught up, play the next show in Up Next">
+        <setting id="autoplay_enabled" type="boolean" label="Continue series in their original For You row">
           <level>0</level>
           <default>true</default>
           <control type="toggle" />
@@ -92,7 +110,7 @@
           </constraints>
           <control type="slider" format="integer" />
         </setting>
-        <setting id="autoplay_wrap" type="boolean" label="Go back to the top of Up Next when the row runs out">
+        <setting id="autoplay_wrap" type="boolean" label="Return to earlier unplayed series in the original row">
           <level>0</level>
           <default>false</default>
           <control type="toggle" />

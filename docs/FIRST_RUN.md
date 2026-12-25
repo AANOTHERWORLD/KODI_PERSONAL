@@ -6,9 +6,10 @@ minutes, mostly waiting. You install one thing; it pulls in everything else.
 ## Before you start
 
 - The device should be running Kodi 21 (Omega). A fresh Kodi is easiest.
-- You will sign into your own accounts (Trakt, Premiumize) and enter your
-  personal MDbList API key at the end. Credentials are never stored in the
-  build, so you do this once per device.
+- You will sign into your own accounts (Trakt, Premiumize) and configure
+  MDBList once on each device. If another device already has your key,
+  setup 0.9.11 or later supports a one-time private pairing on your local
+  network. No credential is included in the build.
 
 ## Steps
 
@@ -63,17 +64,43 @@ official Trakt add-on; the build disables it.
   add-on) and authorize the same Trakt account. This is what makes the personal
   rows work. The build already selects Trakt as TMDb Helper's sync source, so
   there is no provider setup to do.
-- **MDbList** (powers Discover's Top Streaming Today and four of the five rows
-  on each streaming-provider page): sign in to [mdblist.com](https://mdblist.com/)
-  and copy your existing personal API key from [Preferences > API Access](https://mdblist.com/preferences/#api).
-  In Kodi, open TMDb Helper's settings > **Services** > MDbList > **Open settings**
-  (older versions may call this category Accounts). This opens
-  the TMDb Helper MDbList provider add-on. Under **MDbList API**, enter your
-  **MDbList API key**, confirm the keyboard entry, select **Apply**, then restart Kodi once all account
-  connections are complete. Do not put the key in the repository or share it.
-  The build installs the provider but does not supply a key.
+- **MDBList** (powers Discover's Top Streaming Today and four of the five rows
+  on each streaming-provider page): use private pairing if you have an already
+  configured Kodi device. Both devices need KODI Personal Setup 0.9.11 or later
+  and the enabled TMDbHelper Sync - MDbList provider. Put both devices on the
+  same trusted private local network. Open Settings > Add-ons > My add-ons,
+  find **KODI Personal Setup**, select **Configure > MDBList pairing**, then
+  follow these steps:
+  1. On the configured device, choose **Share from a configured device** and
+     start the session. Keep the address, PIN and verification code visible.
+  2. On the new device, choose **Receive on a new device**. Enter the address
+     and eight-digit PIN, including any leading zero. Compare every group of
+     the verification code on the two devices; cancel if any group differs.
+  3. Approve **Share key** on the configured device only for the request you
+     just initiated. The new device saves its key using Kodi's settings API.
+     The sender keeps its own key; an existing receiver key is never replaced.
+  4. Restart the new device's Kodi and check **Top Streaming Movies Today**
+     and **Top Streaming Shows Today**. Pair each additional device separately.
+  The session expires after three minutes; choose Cancel on either device to
+  stop before the key is saved. See [private pairing](MDBLIST_PAIRING.md) for
+  troubleshooting, cancel/expiry behavior and the manual fallback.
+  If you do not have an accessible configured device, sign in privately to
+  [MDBList Preferences > API Access](https://mdblist.com/preferences/#api).
+  Enter your own key in TMDb Helper settings > Services > MDbList > Open settings
+  > MDbList API > MDbList API key (Accounts on older versions). Choose Apply
+  and restart Kodi. Never put an actual key into the repository or a message.
 - **Premiumize / debrid** (for playback): open ResolveURL settings > Universal
   Resolvers > Premiumize, and authorize it. Red Light plays through this.
+
+## For You autoplay (0.9.12 or later)
+
+Start a series from Continue Watching, Up Next, New From My Shows or the
+TV entries in Watchlist. Play through the same series' available unwatched
+episodes across seasons, then continue to the next series in the original
+row. Cancel or stop to end the chain. Movies are unaffected. A Trakt 401,
+missing episode data or an unverified source row stops the setup fallback;
+fix the independent provider authorization before retrying. See
+[For You autoplay](FOR_YOU_AUTOPLAY.md).
 
 ## Check it worked
 
@@ -99,7 +126,7 @@ official Trakt add-on; the build disables it.
   install, a missing key can cause `AttributeError: 'NoneType' object has no
   attribute 'get_response'` for `mdblist_userlist` or `mdblist_streamingchart` in
   Kodi's log. The menu can be correct and Trakt Up Next can still work while
-  these rows fail. Enter your valid key, restart Kodi, and recheck the rows.
+  these rows fail. Pair privately or enter your own valid key, restart Kodi, and recheck the rows.
   If the key is already configured, check the log for API errors or rate limits.
   A `ConnectionError: MDBList timeout` or `Read timed out` for
   `api.mdblist.com` means Kodi did not receive an API response in time, not that

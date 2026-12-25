@@ -11,8 +11,8 @@
 # Helper reads, Red Light writes): disables the official script.trakt add-on and
 # checks that Red Light is signed in to Trakt. Hotfixes TMDb Helper's Trakt episode play
 # params so calendar episodes play, and asserts Kodi's video cache settings.
-# Runs the Up Next autoplay fallback (resources/lib/autoplay.py): when a show is
-# caught up, the next show in For You's Up Next row plays after a countdown.
+# Runs For You's source-row autoplay: finish a series, then continue the
+# next series in its original row order, with cancellable fallback playback.
 # Logging is verbose by design.
 
 import os
@@ -52,7 +52,7 @@ LOGFILE = os.path.join(PROFILE, 'kodipersonal.log')
 
 # Service version. addon.xml is authoritative (ADDON_VERSION above); this mirrors
 # it for logging and is bumped alongside it.
-SERVICE_VERSION = '0.9.10'
+SERVICE_VERSION = '0.9.12'
 
 # Device-tier profiles. RAM is detected at startup and device profile is chosen
 # to balance texture quality against memory pressure. Lite profile is 2-3 GB devices
@@ -819,6 +819,12 @@ def deploy_menu():
             log('Could not read menu file {}; skipping.'.format(src), xbmc.LOGWARNING)
             continue
         deployed_names.add(name)
+        if name == 'skinvariables-shortcut-1101widgets.json':
+            try:
+                from resources.lib.autoplay_rows import mark_menu
+                src_data = mark_menu(src_data, for_you_bridge_ready())
+            except Exception:
+                log('Autoplay: native For You menu retained; provenance unavailable.', xbmc.LOGWARNING)
         if _read_bytes(dest) == src_data:
             log('Menu file {} already current.'.format(name))
             continue
@@ -1863,6 +1869,50 @@ def patch_mdblist_provider_charts():
         return False
 
 
+def for_you_bridge_ready():
+    try:
+        from resources.lib.autoplay_bridge import ready
+        root = xbmcvfs.translatePath(xbmcaddon.Addon(TMDBHELPER_ID).getAddonInfo('path'))
+        return ready(root)
+    except Exception:
+        return False
+
+
+def patch_for_you_bridge():
+    try:
+        from resources.lib.autoplay_bridge import apply
+        root = xbmcvfs.translatePath(xbmcaddon.Addon(TMDBHELPER_ID).getAddonInfo('path'))
+        ok, changed = apply(root)
+        if not ok:
+            log('Autoplay: TMDb Helper integration unavailable; native widget paths retained.', xbmc.LOGWARNING)
+        elif changed:
+            log('Autoplay: For You native listing/launch provenance integrated.')
+        return ok, changed
+    except Exception:
+        return False, False
+
+
+def heal_for_you_bridge(monitor):
+    # Updates to TMDbHelper can replace the hook. Reconcile only while idle
+    # on Home; no forced reload while watching, scraping or interacting.
+    ok, _reason = _safe_to_reload_skin()
+    if not ok:
+        return
+    ready, changed = patch_for_you_bridge()
+    try:
+        from resources.lib.autoplay_rows import mark_menu
+        name = 'skinvariables-shortcut-1101widgets.json'
+        expected = mark_menu(_read_bytes(os.path.join(MENU_DIR, name)), ready)
+        deployed = _read_bytes(os.path.join(xbmcvfs.translatePath(SKINVARS_NODES), name))
+        if deployed != expected:
+            if deploy_menu() and not monitor.waitForAbort(SKIN_RELOAD_SETTLE_SECONDS):
+                apply_skin_settings()
+        elif changed:
+            refresh_tmdbhelper_widgets()
+    except Exception:
+        log('Autoplay: For You bridge reconciliation deferred.', xbmc.LOGWARNING)
+
+
 def refresh_tmdbhelper_widgets():
     # Bump TMDb Helper's widget reload property, which every For You widget path
     # includes, so Kodi re-requests the lists and picks up the patched params
@@ -2008,6 +2058,7 @@ def hourly_maintenance(monitor):
     if trakt_ids_changed or calendar_changed or provider_charts_changed:
         refresh_tmdbhelper_widgets()
     heal_menu_after_skin_update(monitor)
+    heal_for_you_bridge(monitor)
     log('Hourly maintenance end.')
 
 
@@ -2029,13 +2080,14 @@ def main():
     # the first widget pass.
     calendar_patch_changed = patch_trakt_calendar_limit()
     provider_charts_patch_changed = patch_mdblist_provider_charts()
+    _bridge_ready, bridge_changed = patch_for_you_bridge()
 
     # Give Kodi a moment to finish loading addons before we touch other addons.
     if monitor.waitForAbort(20):
         return
 
     if (episode_patch_changed or trakt_ids_patch_changed or calendar_patch_changed
-            or provider_charts_patch_changed):
+            or provider_charts_patch_changed or bridge_changed):
         refresh_tmdbhelper_widgets()
 
     # Clear corrupt cached addon packages first so any install the dependency
@@ -2053,6 +2105,7 @@ def main():
     apply_viewtypes()
     apply_advancedsettings(profile)
     clear_texture_cache_once()
+    patch_for_you_bridge()  # recheck after dependencies settle
     menu_changed = deploy_menu()
 
     # A menu change forces a SkinVariables rebuild, which reloads the skin, and
@@ -2092,8 +2145,8 @@ def main():
     # Helper's Trakt sync data once so a blank Up Next recovers.
     repair_trakt_sync(monitor)
 
-    # Up Next autoplay fallback (resources/lib/autoplay.py). Its player
-    # callbacks only record events; the idle loop below runs its work.
+    # For You source-row autoplay. Callbacks capture quick local metadata;
+    # the idle loop handles state and the bounded worker handles catalog I/O.
     autoplay = None
     try:
         from resources.lib.autoplay import UpNextAutoplay
@@ -2114,10 +2167,13 @@ def main():
             try:
                 autoplay.tick()
             except Exception as exc:
-                log('Autoplay: tick failed: {}'.format(exc), xbmc.LOGERROR)
+                log('Autoplay: tick failed; clearing chain safely ({})'.format(type(exc).__name__), xbmc.LOGERROR)
+                autoplay.close()
         if time.time() - last_maintenance >= 3600:
             hourly_maintenance(monitor)
             last_maintenance = time.time()
+    if autoplay is not None:
+        autoplay.close()
     log('Service stopping.')
 
 

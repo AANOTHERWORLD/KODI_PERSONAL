@@ -1,553 +1,508 @@
-# -*- coding: utf-8 -*-
-# KODI_PERSONAL build: Up Next autoplay fallback.
-#
-# What it does
-#   When an episode finishes on its own (not when you press stop), Red Light gets
-#   the first chance to play the next episode of the same show. If nothing has
-#   started after a short quiet period, this module takes over:
-#     1. If the same show has a next episode that has already aired, play it.
-#        (Covers devices where Red Light's own next-episode autoplay is off.)
-#     2. Otherwise the show is caught up, so play the next show in the For You
-#        Up Next row, in the order the row had when the episode started.
-#   A cancellable countdown shows what is coming. After a set number of
-#   automatic plays in a row it asks "Still watching?" instead.
-#
-# Why the Up Next row is copied when an episode STARTS
-#   Once an episode finishes, Red Light marks it watched on Trakt and the Up Next
-#   row reorders or drops the show. The copy taken at start keeps "the show after
-#   this one" stable.
-#
-# Threading
-#   Kodi delivers xbmc.Player callbacks while the service waits in its idle loop.
-#   The callbacks only record events; all JSON-RPC and dialog work happens in
-#   tick(), which the service calls from that loop once a second.
-#
-# Freeze fix (0.9.6)
-#   0.9.5 froze Kodi at the end of the first episode. Two things in it could
-#   block the whole app:
-#     - It started the next episode with PlayMedia() on TMDb Helper's play path.
-#       A builtin runs on Kodi's GUI thread, and PlayMedia() on a plugin path
-#       makes that thread wait for the plugin to hand back a playable file.
-#       TMDb Helper instead hands off to Red Light, which also needs the GUI
-#       thread, so both wait on each other and the app hangs.
-#     - It listed Up Next through TMDb Helper at the moment playback started,
-#       while TMDb Helper and Red Light were still passing the stream along.
-#   Now: playback starts with RunPlugin(), which returns at once and lets TMDb
-#   Helper drive the hand-off exactly like its own "Play" context menu. The Up
-#   Next copy is refreshed in the background only while nothing is playing,
-#   and frozen when an episode starts. Every JSON-RPC call runs in a helper
-#   thread with a timeout, so a stuck add-on can never stall this service.
-#   Watchdog: if a play we start has not begun within 90 seconds, autoplay
-#   switches itself off on this device and says so, so a new failure can
-#   never repeat episode after episode.
-#
-# Logging is verbose by design: every decision lands in kodipersonal.log with
-# the prefix "Autoplay:".
-
+# KODI Personal For You autoplay (0.9.12).
+# The native listing hook records exact source-row order; never re-list the
+# source row. All catalog I/O is single-worker, deadline-bound from the service
+# loop's perspective. No playback is started with PlayMedia.
+import secrets
 import threading
 import time
-from urllib.parse import urlencode, parse_qsl, urlsplit
+from collections import deque
+from urllib.parse import urlencode
 
 import xbmc
 import xbmcgui
 
-TMDBH_BASE = 'plugin://plugin.video.themoviedb.helper/'
-UP_NEXT_PATH = TMDBH_BASE + '?info=trakt_nextepisodes&tmdb_type=tv'
+from . import autoplay_rows as rows
+from .autoplay_plan import Catalog, UnknownData, PROPS, choose_next, norm
 
-# Quiet period after a natural end before we act, so Red Light can start the
-# next episode itself. While a busy or progress dialog is open (Red Light
-# scraping sources) the wait is extended, up to the hard cap.
 QUIET_SECONDS = 8
 MAX_WAIT_SECONDS = 60
-# An AV start this soon after we fired a play counts as our autoplay, so the
-# chain counter keeps counting instead of resetting.
-OUR_PLAY_WINDOW_SECONDS = 180
-# How long the "Still watching?" prompt waits before giving up (no autoplay).
-STILL_WATCHING_TIMEOUT_MS = 60000
-# Background refresh of the Up Next copy, only while nothing is playing.
-SNAPSHOT_REFRESH_SECONDS = 900
-# JSON-RPC time limits: quick player queries, slower plugin listings.
-RPC_TIMEOUT_QUICK = 5
-RPC_TIMEOUT_LISTING = 25
-# A play we start must begin within this many seconds, or autoplay turns off.
 START_WATCHDOG_SECONDS = 90
-
-DIRECTORY_PROPS = ['showtitle', 'season', 'episode', 'uniqueid', 'title',
-                   'firstaired', 'file']
-PLAYER_PROPS = ['showtitle', 'season', 'episode', 'uniqueid', 'title', 'file']
-
-
-def _norm(title):
-    return ''.join(ch for ch in (title or '').lower() if ch.isalnum())
-
-
-def _query(path):
-    try:
-        return dict(parse_qsl(urlsplit(path or '').query))
-    except Exception:  # noqa: BLE001
-        return {}
-
-
-def _as_int(value, default=-1):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+PLAN_TIMEOUT = 100
+CALL_TIMEOUT = 25
+STILL_WATCHING_TIMEOUT_MS = 60000
+AUTH = 'TMDbHelper.TraktIsAuth'
+AUTH_ATTEMPTS = 'TMDbHelper.TraktRefreshAttempts'
 
 
 class _Player(xbmc.Player):
-    # Records events only. No JSON-RPC or dialogs here.
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
+        self.dummy = False
+        self.last_dummy_end = -1000
 
     def onAVStarted(self):
-        self.owner.events.append(('started', time.time()))
+        # TMDbHelper deliberately resolves certain external players through
+        # its own short dummy.mp4 before Red Light starts the real stream.
+        # Capture the file NOW (it may already be gone by the next tick).
+        try:
+            path = self.getPlayingFile().replace(chr(92), '/').lower()
+            self.dummy = path.endswith('/plugin.video.themoviedb.helper/resources/dummy.mp4')
+        except Exception:
+            self.dummy = False
+        if not self.dummy:
+            self.last_dummy_end = -1000
+            self.owner.events.append(('started', self.owner.clock(), self.owner._actual(), self.owner._take_intent()))
+
+    def _finish(self, kind):
+        stamp = self.owner.clock()
+        if self.dummy:
+            self.last_dummy_end = stamp
+        elif stamp - self.last_dummy_end > 2:
+            self.owner.events.append((kind, stamp, None, None))
+        self.dummy = False
 
     def onPlayBackEnded(self):
-        self.owner.events.append(('ended', time.time()))
+        self._finish('ended')
 
     def onPlayBackStopped(self):
-        self.owner.events.append(('stopped', time.time()))
+        self._finish('stopped')
 
     def onPlayBackError(self):
-        self.owner.events.append(('stopped', time.time()))
+        self._finish('stopped')
 
 
-class UpNextAutoplay(object):
-    def __init__(self, addon, log, jsonrpc, monitor):
-        self.addon = addon
-        self.log = log
-        self.jsonrpc = jsonrpc
-        self.monitor = monitor
-        self.events = []
-        self.current = None        # episode now playing (dict) or None
-        self.snapshot = []         # Up Next copy taken when it started
-        self.pending_end = None    # time of a natural end we are waiting on
-        self.chain = 0             # automatic plays in a row
-        self.visited = set()       # shows already played in this chain
-        self.last_fired = 0.0
-        self.latest = []           # newest background copy of Up Next
-        self.latest_at = 0.0
-        self.awaiting_start = None  # time we fired a play that has not begun
+def matching_episode(actual, target, snapshot):
+    if not actual or not target or actual['season'] != target['season'] or actual['episode'] != target['episode']:
+        return False
+    if actual.get('id'):
+        return actual['id'] == target['id']
+    # Red Light may expose the episode TMDb id in "tmdb", NOT show id.
+    # Require an unambiguous title within the exact frozen source row instead.
+    title = norm(actual.get('title'))
+    candidates = [s for s in snapshot['shows'] if norm(s['title']) == title]
+    return bool(title and len(candidates) == 1 and candidates[0]['id'] == target['id'])
+
+
+def anchored_episode(actual, intent, snapshot):
+    if not actual or not intent or not snapshot:
+        return None
+    show = next((s for s in snapshot['shows'] if s['id'] == intent['id']), None)
+    if not show:
+        return None
+    target = {'id': show['id'], 'title': show['title'],
+              'season': intent['season'] if intent['season'] is not None else actual['season'],
+              'episode': intent['episode'] if intent['episode'] is not None else actual['episode']}
+    return target if matching_episode(actual, target, snapshot) else None
+
+
+def adjacent(current, actual, snapshot):
+    if not current or not actual:
+        return None
+    s, e = current['season'], current['episode']
+    coord = (actual['season'], actual['episode'])
+    if coord not in ((s, e + 1), (s + 1, 1)):
+        return None
+    target = dict(current, season=coord[0], episode=coord[1])
+    return target if matching_episode(actual, target, snapshot) else None
+
+
+class _Job:
+    """At most one catalog worker. Late results are discarded after cancel/expiry."""
+    def __init__(self, work, clock):
+        self.cancelled = threading.Event()
+        self.deadline = clock() + PLAN_TIMEOUT
+        self.finished = False
+        self.result = None
+        self.error = None
+
+        def run():
+            try:
+                self.result = work(self.cancelled, self.deadline)
+            except UnknownData as exc:
+                self.error = str(exc)  # fixed local diagnostic only
+            except Exception:
+                self.error = 'Catalog lookup failed; autoplay stopped safely.'
+            finally:
+                self.finished = True
+
+        self.thread = threading.Thread(target=run, name='kp-for-you-plan', daemon=True)
+        self.thread.start()
+
+
+class UpNextAutoplay:
+    """Existing service class name retained for backwards compatibility."""
+    def __init__(self, addon, log, jsonrpc, monitor, clock=time.monotonic,
+                 store=None):
+        self.addon, self.log, self.jsonrpc, self.monitor = addon, log, jsonrpc, monitor
+        self.clock = clock
+        self.store = store or rows.runtime_store()
+        self.events = deque()
         self.player = _Player(self)
-        self.log('Autoplay: monitor ready (enabled={}, countdown={}s, '
-                 'still-watching after {}, wrap={}).'.format(
-                     self._enabled(), self._countdown(), self._chain_limit(),
-                     self._wrap()))
+        self.current = None
+        self.snapshot = None
+        self.token = None
+        self.completed = set()
+        self.visited = set()
+        self.chain = 0
+        self.pending_end = None
+        self.expected = None
+        self.fired_at = None
+        self.job = None
+        self.job_active = False
+        self.prompt = None
+        self.pending_start = None
+        self.saw_busy = False
+        self.busy_cleared_at = None
+        self.log('Autoplay: For You row monitor ready; no periodic Trakt row listings.')
 
-    # ---- settings ---------------------------------------------------------
+    def _setting(self, kind, key, default):
+        try:
+            return getattr(self.addon, 'getSetting' + kind)(key)
+        except Exception:
+            return default
 
     def _enabled(self):
-        try:
-            return self.addon.getSettingBool('autoplay_enabled')
-        except Exception:  # noqa: BLE001
-            return True
+        return self._setting('Bool', 'autoplay_enabled', True)
 
     def _countdown(self):
-        try:
-            return max(3, min(60, self.addon.getSettingInt('autoplay_countdown')))
-        except Exception:  # noqa: BLE001
-            return 10
+        return max(3, min(60, self._setting('Int', 'autoplay_countdown', 10)))
 
     def _chain_limit(self):
-        try:
-            return max(1, min(20, self.addon.getSettingInt('autoplay_chain_limit')))
-        except Exception:  # noqa: BLE001
-            return 3
+        return max(1, min(20, self._setting('Int', 'autoplay_chain_limit', 3)))
 
     def _wrap(self):
+        return self._setting('Bool', 'autoplay_wrap', False)
+
+    def _cancel_work(self):
+        if self.job:
+            self.job.cancelled.set()
+        self.job_active = False
+        if self.prompt:
+            p, self.prompt = self.prompt, None
+            if p.get('dialog'):
+                try:
+                    p['dialog'].close()
+                except Exception:
+                    pass
+            # A still-watching prompt may still be visible, but its result will
+            # never start a new play after this cancellation.
+        self.pending_end = None
+
+    def _reset(self, message=None):
+        self._cancel_work()
+        self.current = self.snapshot = self.token = self.expected = self.fired_at = None
+        self.pending_start = None
+        self.saw_busy = False
+        self.busy_cleared_at = None
+        self.completed.clear()
+        self.visited.clear()
+        self.chain = 0
+        if message:
+            self.log('Autoplay: ' + message)
+
+    def close(self):
+        self._reset()
+        self.events.clear()
         try:
-            return self.addon.getSettingBool('autoplay_wrap')
-        except Exception:  # noqa: BLE001
+            xbmcgui.Window(10000).clearProperty(rows.INTENT_PROPERTY)
+        except Exception:
+            pass
+
+    def _take_intent(self):
+        try:
+            w = xbmcgui.Window(10000)
+            value = w.getProperty(rows.INTENT_PROPERTY)
+            w.clearProperty(rows.INTENT_PROPERTY)
+            return rows.read_intent(value)
+        except Exception:
+            return None
+
+    def _actual(self):
+        """Quick native player metadata only; never query a plugin on AV start."""
+        try:
+            tag = self.player.getVideoInfoTag()
+            season, episode = rows.number(tag.getSeason()), rows.number(tag.getEpisode())
+            title = tag.getTVShowTitle()
+            if not title or season is None or episode is None or episode < 1:
+                return None
+            sid = rows.show_id(tag.getUniqueID('tvshow.tmdb') or tag.getUniqueID('tmdb_tvshow'))
+            return {'id': sid, 'title': title, 'season': season, 'episode': episode}
+        except Exception:
+            return None
+
+    def _started(self, stamp, actual, intent):
+        if not actual:
+            # Some Red Light starts report metadata after the first AV event.
+            # Queue a bounded retry; never mistake a movie for a series.
+            self.pending_start = {'stamp': stamp, 'intent': intent, 'until': self.clock() + 5}
+            pending = self.pending_end
+            self._cancel_work()
+            self.pending_end = pending
+            return
+        self._accept_start(stamp, intent, actual)
+
+    def _accept_start(self, stamp, intent, actual):
+        self.pending_start = None
+        # First classify OUR exact RunPlugin target (not merely a time window).
+        if (self.expected and self.snapshot and self.fired_at is not None
+                and 0 <= stamp - self.fired_at <= START_WATCHDOG_SECONDS
+                and matching_episode(actual, self.expected, self.snapshot)
+                and (not intent or intent['token'] == self.token)):
+            target = self.expected
+            self._cancel_work()
+            self.expected = self.fired_at = None
+            self.current = target
+            self.visited.add(target['id'])
+            self.log('Autoplay: verified requested episode started; frozen row retained.')
+            return
+        # Red Light can start the next episode before the fallback's quiet
+        # period ends, including while a lookup or countdown is in progress.
+        # Only after a natural end, and only an exact same-show successor.
+        if ((not intent or intent['token'] == self.token) and self.snapshot
+                and self.current and self.pending_end is not None
+                and 0 <= stamp - self.pending_end <= MAX_WAIT_SECONDS + PLAN_TIMEOUT):
+            target = adjacent(self.current, actual, self.snapshot)
+            if (not target and self.job_active and self.job and self.job.finished
+                    and not self.job.error and self.job.result
+                    and self.job.result['id'] == self.current['id']
+                    and matching_episode(actual, self.job.result, self.snapshot)):
+                target = self.job.result
+            if target:
+                self._cancel_work()
+                self.expected = self.fired_at = None
+                self.current = target
+                self.chain += 1
+                self.log('Autoplay: verified same-series Red Light handoff; original row retained.')
+                return
+        if intent:
+            snapshot = self.store.get(intent['token'])
+            target = anchored_episode(actual, intent, snapshot)
+            if target:
+                self._reset()
+                self.snapshot, self.token, self.current = snapshot, intent['token'], target
+                self.visited.add(target['id'])
+                self.log('Autoplay: captured {} order ({} unique series).'.format(
+                    rows.ROW_LABELS[snapshot['row']], len(snapshot['shows'])))
+                return
+        self._reset('Playback is not a verified For You continuation; no row inferred.')
+
+    def _ended(self, stamp):
+        if not self.current or not self.snapshot or not self._enabled() or self.pending_start:
+            self._reset()
+            return
+        self.completed.add((self.current['id'], self.current['season'], self.current['episode']))
+        self.pending_end = stamp
+        self.saw_busy = False
+        self.busy_cleared_at = None
+        self.log('Autoplay: natural end in {}; waiting for Red Light.'.format(
+            rows.ROW_LABELS[self.snapshot['row']]))
+
+    def _authorized(self):
+        try:
+            w = xbmcgui.Window(10000)
+            return float(w.getProperty(AUTH)) > time.time() and int(w.getProperty(AUTH_ATTEMPTS) or '0') == 0
+        except (ValueError, TypeError, RuntimeError):
             return False
 
-    # ---- main loop hook ---------------------------------------------------
+    def _busy(self):
+        return any(xbmc.getCondVisibility('Window.IsActive({})'.format(w)) for w in
+                   ('busydialog', 'busydialognocancel', 'progressdialog', 'extendedprogressdialog'))
+
+    def _playing(self):
+        try:
+            return self.player.isPlaying()
+        except Exception:
+            return False
+
+    def _read(self, path, cancelled, deadline):
+        start = self.clock()
+        if cancelled.is_set() or start >= deadline:
+            raise UnknownData('Catalog lookup was cancelled or expired.')
+        proof = None
+        if rows.query(path).get('info') == 'episodes':
+            # Require a fresh request-specific proof from native TMDbHelper
+            # sync, not just Kodi's default zero playcount or token expiry.
+            proof = secrets.token_hex(16)
+            path = rows.marked_url(path, kp_catalog=proof)
+            xbmcgui.Window(10000).clearProperty(rows.CATALOG_PROPERTY)
+        result = self.jsonrpc('Files.GetDirectory', {'directory': path, 'media': 'video',
+                              'properties': PROPS})
+        if proof:
+            window = xbmcgui.Window(10000)
+            confirmed = window.getProperty(rows.CATALOG_PROPERTY) == proof
+            if confirmed:
+                window.clearProperty(rows.CATALOG_PROPERTY)
+            if not confirmed:
+                raise UnknownData('TMDb Helper watched sync was not confirmed current; stopping safely.')
+        if cancelled.is_set() or self.clock() >= deadline or self.clock() - start > CALL_TIMEOUT:
+            raise UnknownData('Catalog response arrived too late.')
+        if not isinstance(result, dict) or 'error' in result:
+            raise UnknownData('TMDb Helper could not list its episode catalog; no cross-series jump.')
+        data = result.get('result')
+        if not isinstance(data, dict) or not isinstance(data.get('files'), list):
+            raise UnknownData('TMDb Helper did not return reliable catalog data.')
+        files = data['files']
+        limits = data.get('limits') or {}
+        if (limits.get('start', 0) != 0 or limits.get('total', len(files)) != len(files)
+                or limits.get('end', len(files)) != len(files)):
+            raise UnknownData('Catalog listing is incomplete or paginated.')
+        return files
+
+    def _start_plan(self):
+        if self.job and not self.job.finished:
+            self._reset('A previous catalog request is still running; stopping safely.')
+            return
+        snap, current = self.snapshot, dict(self.current)
+        visited, completed, wrap = frozenset(self.visited), frozenset(self.completed), self._wrap()
+        def work(cancelled, deadline):
+            catalog = Catalog(lambda path: self._read(path, cancelled, deadline), self._authorized)
+            return choose_next(snap, current, catalog, visited, completed, wrap)
+        self.job = _Job(work, self.clock)
+        self.job_active = True
+
+    def _label(self, item):
+        return '{} S{:02d}E{:02d}'.format(item['title'], item['season'], item['episode'])
+
+    def _begin_prompt(self, target):
+        self.log('Autoplay: next in {}: {}.'.format(rows.ROW_LABELS[self.snapshot['row']], self._label(target)))
+        if self.chain >= self._chain_limit():
+            # Kodi's modal dialog runs in a helper thread; a late answer is
+            # ignored after stop, new playback, abort, or any reset.
+            box = {'target': target, 'done': False, 'approved': False,
+                   'until': self.clock() + STILL_WATCHING_TIMEOUT_MS / 1000}
+            self.prompt = box
+            def ask():
+                try:
+                    box['approved'] = xbmcgui.Dialog().yesno(
+                        'Still watching?', 'Up next: ' + self._label(target),
+                        nolabel='Stop', yeslabel='Keep watching',
+                        autoclose=STILL_WATCHING_TIMEOUT_MS)
+                finally:
+                    box['done'] = True
+            threading.Thread(target=ask, name='kp-still-watching', daemon=True).start()
+        else:
+            dialog = xbmcgui.DialogProgress()
+            dialog.create('Up next', self._label(target))
+            start = self.clock()
+            self.prompt = {'target': target, 'dialog': dialog, 'start': start,
+                           'until': start + self._countdown()}
+
+    def _poll_prompt(self):
+        p = self.prompt
+        if p.get('dialog'):
+            d = p['dialog']
+            if d.iscanceled():
+                self._reset('Countdown cancelled.')
+                return
+            remaining = max(0, p['until'] - self.clock())
+            total = p['until'] - p['start']
+            d.update(min(100, int(100 * (1 - remaining / total))),
+                     '{}[CR]Playing in {}s. Cancel to stop.'.format(self._label(p['target']), int(remaining + .999)))
+            if remaining > 0:
+                return
+            d.close()
+        elif self.clock() >= p['until']:
+            self._reset('Still-watching prompt expired.')
+            return
+        elif not p.get('done'):
+            return
+        elif not p.get('approved'):
+            self._reset('Still watching was not confirmed.')
+            return
+        else:
+            self.chain = 0
+        self.prompt = None
+        if (self._playing() or self._busy() or self.events
+                or self.monitor.abortRequested() or not self._enabled()):
+            self._reset('Playback or cancellation superseded the fallback.')
+            return
+        if not self._authorized():
+            self._reset('Trakt authorization unavailable before launch; stopped.')
+            return
+        self._play(p['target'])
+
+    def _play(self, target):
+        params = {'info': 'play', 'tmdb_type': 'tv', 'tmdb_id': target['id'],
+                  'season': target['season'], 'episode': target['episode']}
+        url = rows.marked_url(rows.BASE + '?' + urlencode(params), kp_token=self.token, kp_show=target['id'])
+        self.expected, self.fired_at, self.pending_end = target, self.clock(), None
+        self.chain += 1
+        self.log('Autoplay: dispatching {} via nonblocking RunPlugin.'.format(self._label(target)))
+        xbmc.executebuiltin('RunPlugin({})'.format(url))
+
+    def _watchdog(self):
+        if self.expected is None or self.fired_at is None or self.clock() - self.fired_at < START_WATCHDOG_SECONDS:
+            return
+        self._take_intent()
+        self._reset('Requested playback did not start; turning autoplay off.')
+        try:
+            self.addon.setSettingBool('autoplay_enabled', False)
+        except Exception:
+            pass
+        xbmcgui.Dialog().notification('KODI Personal', 'Autoplay could not start the next episode and is now off.',
+                                      xbmcgui.NOTIFICATION_WARNING, 8000)
 
     def tick(self):
         while self.events:
-            kind, stamp = self.events.pop(0)
+            kind, stamp, actual, intent = self.events.popleft()
             if kind == 'started':
-                self._on_started(stamp)
+                self._started(stamp, actual, intent)
             elif kind == 'ended':
-                self._on_ended(stamp)
+                self._ended(stamp)
             else:
-                self._on_stopped()
-        if self.pending_end is not None:
-            self._check_pending()
-        if self.awaiting_start is not None:
-            self._check_watchdog()
-        elif self.pending_end is None:
-            self._maybe_refresh_snapshot()
-
-    def _maybe_refresh_snapshot(self):
-        if not self._enabled():
+                self._take_intent()
+                self._reset('Stopped or playback error; no fallback.')
+        if not self._enabled() or self.monitor.abortRequested():
+            self._reset()
             return
-        if time.time() - self.latest_at < SNAPSHOT_REFRESH_SECONDS:
+        if self.pending_start:
+            retry = self.pending_start
+            actual = self._actual()
+            if actual:
+                self._accept_start(retry['stamp'], retry['intent'], actual)
+            elif self.clock() >= retry['until']:
+                self._reset('Unable to verify playing episode metadata; no autoplay.')
             return
-        if xbmc.Player().isPlaying():
+        if self.expected is not None:
+            self._watchdog()
             return
-        self.latest_at = time.time()
-        items = self._read_up_next()
-        if items:
-            self.latest = items
-        self.log('Autoplay: refreshed Up Next in the background ({} shows): {}'.format(
-            len(items), ', '.join(i['showtitle'] for i in items[:12]) or 'empty'))
-
-    def _check_watchdog(self):
-        if time.time() - self.awaiting_start < START_WATCHDOG_SECONDS:
+        if self.pending_end is None:
             return
-        self.awaiting_start = None
-        self.log('Autoplay: the play started {}s ago never began. Turning autoplay '
-                 'off on this device so it cannot repeat; turn it back on in the '
-                 'service settings > Autoplay once fixed.'.format(START_WATCHDOG_SECONDS),
-                 xbmc.LOGERROR)
-        try:
-            self.addon.setSettingBool('autoplay_enabled', False)
-        except Exception as exc:  # noqa: BLE001
-            self.log('Autoplay: could not switch the setting off: {}'.format(exc),
-                     xbmc.LOGERROR)
-        xbmcgui.Dialog().notification('KODI Personal',
-                                      'Autoplay could not start the next episode and is now off.',
-                                      xbmcgui.NOTIFICATION_WARNING, 8000)
-
-    # ---- event handlers ---------------------------------------------------
-
-    def _on_started(self, stamp):
-        if self.awaiting_start is not None:
-            self.log('Autoplay: the play we started began after {}s.'.format(
-                int(stamp - self.awaiting_start)))
-            self.awaiting_start = None
-        if self.pending_end is not None:
-            self.log('Autoplay: playback started during the quiet period '
-                     '(Red Light or you picked the next item); standing down.')
-            self.pending_end = None
-        ours = (stamp - self.last_fired) <= OUR_PLAY_WINDOW_SECONDS
-        if not ours and (self.chain or self.visited):
-            self.log('Autoplay: manual start; chain counter reset.')
-            self.chain = 0
-            self.visited = set()
-        self.current = self._playing_episode()
-        if not self.current:
-            self.snapshot = []
+        # If the player is already active wait for onAVStarted to identify it;
+        # never send a second RunPlugin while Red Light is starting/playing.
+        if self._playing():
+            if self.clock() - self.pending_end > MAX_WAIT_SECONDS + PLAN_TIMEOUT:
+                self._reset('Playback started without a verifiable AV event.')
             return
-        self.log('Autoplay: watching {} S{:02d}E{:02d} (tmdb {}).'.format(
-            self.current['showtitle'], self.current['season'],
-            self.current['episode'], self.current.get('tmdb_id') or 'unknown'))
-        if not self._enabled():
-            self.log('Autoplay: disabled in settings; not reading Up Next.')
-            self.snapshot = []
+        if self.prompt:
+            self._poll_prompt()
             return
-        if ours and self.snapshot:
-            self.log('Autoplay: continuing a run; keeping the Up Next order from its start.')
+        if self.job_active and self.job:
+            if self._busy():
+                self.saw_busy = True
+                self.busy_cleared_at = None
+            if self.clock() >= self.job.deadline:
+                self._reset('Catalog timed out; no unrelated row fallback.')
+                return
+            if not self.job.finished:
+                return
+            self.job_active = False
+            if self.job.error:
+                self._reset(self.job.error)
+                return
+            if not self.job.result:
+                self._reset('Original row is caught up or exhausted.')
+                return
+            if self.saw_busy:
+                return
+            self._begin_prompt(self.job.result)
             return
-        # Never list TMDb Helper here: it and Red Light are still handing off
-        # the stream. Freeze the newest background copy instead.
-        self.snapshot = list(self.latest)
-        self.log('Autoplay: saved Up Next order ({} shows): {}'.format(
-            len(self.snapshot),
-            ', '.join(item['showtitle'] for item in self.snapshot[:12]) or 'empty'))
-
-    def _on_ended(self, stamp):
-        if not self.current:
-            self.log('Autoplay: playback ended, but it was not an episode; nothing to do.')
-            return
-        if not self._enabled():
-            self.log('Autoplay: episode ended; autoplay is off in settings.')
-            return
-        self.log('Autoplay: {} S{:02d}E{:02d} ended on its own; waiting for Red Light.'.format(
-            self.current['showtitle'], self.current['season'], self.current['episode']))
-        self.pending_end = stamp
-
-    def _on_stopped(self):
-        if self.current:
-            self.log('Autoplay: playback stopped by the user or an error; no autoplay.')
-        self.pending_end = None
-        self.current = None
-
-    # ---- the quiet period -------------------------------------------------
-
-    def _busy(self):
-        return (xbmc.getCondVisibility('Window.IsActive(busydialog)') or
-                xbmc.getCondVisibility('Window.IsActive(busydialognocancel)') or
-                xbmc.getCondVisibility('Window.IsActive(progressdialog)') or
-                xbmc.getCondVisibility('Window.IsActive(extendedprogressdialog)'))
-
-    def _check_pending(self):
-        now = time.time()
-        waited = now - self.pending_end
-        if xbmc.Player().isPlaying():
-            self.log('Autoplay: something is playing again; standing down.')
-            self.pending_end = None
-            return
+        waited = self.clock() - self.pending_end
         if waited > MAX_WAIT_SECONDS:
-            self.log('Autoplay: waited {}s with a dialog open and nothing started; '
-                     'giving up.'.format(MAX_WAIT_SECONDS))
-            self.pending_end = None
+            self._reset('Red Light did not settle; no fallback.')
             return
         if self._busy():
-            return  # Red Light may be finding sources; keep waiting
-        if waited < QUIET_SECONDS:
+            self.saw_busy = True
+            self.busy_cleared_at = None
             return
-        self.pending_end = None
-        self._fallback()
-
-    # ---- deciding what to play --------------------------------------------
-
-    def _fallback(self):
-        ended = self.current
-        self.current = None
-        if not ended:
+        if self.saw_busy:
+            # Allow a delayed real stream after the scraper dialog closes. If
+            # the dialog was cancelled, never make a second unsolicited launch.
+            if self.busy_cleared_at is None:
+                self.busy_cleared_at = self.clock()
+            if self.clock() - self.busy_cleared_at >= 15:
+                self._reset('Playback handoff dialog ended without a verified start.')
             return
-        self.log('Autoplay: nothing started {}s after the end; choosing what is next.'.format(
-            QUIET_SECONDS))
-        self.visited.add(_norm(ended['showtitle']))
-
-        target = self._same_show_next(ended)
-        if target:
-            self.log('Autoplay: {} has an aired next episode, S{:02d}E{:02d}; '
-                     'playing that (Red Light did not continue).'.format(
-                         ended['showtitle'], target['season'], target['episode']))
-        else:
-            target = self._next_show(ended)
-        if not target:
-            self.log('Autoplay: nothing left to play in Up Next; stopping.')
-            return
-
-        if self.chain >= self._chain_limit():
-            if not self._still_watching(target):
-                self.log('Autoplay: "Still watching?" not confirmed; stopping.')
-                self.chain = 0
-                self.visited = set()
-                return
-            self.chain = 0
-        elif not self._countdown_dialog(target):
-            self.log('Autoplay: countdown cancelled; stopping.')
-            return
-        self._play(target)
-
-    def _show_tmdb_id(self, ended):
-        # The Up Next row's id comes from TMDb Helper's play path and is always
-        # the show id, so it wins. Red Light's own id is the fallback.
-        key = _norm(ended['showtitle'])
-        for item in self.snapshot:
-            if _norm(item['showtitle']) == key and item.get('tmdb_id'):
-                return item['tmdb_id']
-        return ended.get('tmdb_id') or ''
-
-    def _aired(self, firstaired):
-        if not firstaired:
-            return False
-        return firstaired[:10] <= time.strftime('%Y-%m-%d')
-
-    def _season_episodes(self, tmdb_id, season):
-        path = TMDBH_BASE + '?' + urlencode({
-            'info': 'episodes', 'tmdb_type': 'tv', 'tmdb_id': tmdb_id, 'season': season})
-        return self._directory(path)
-
-    def _same_show_next(self, ended):
-        tmdb_id = self._show_tmdb_id(ended)
-        if not tmdb_id:
-            self.log('Autoplay: no TMDb id for {}; cannot check for its next episode, '
-                     'moving on in Up Next.'.format(ended['showtitle']))
-            return None
-        season, episode = ended['season'], ended['episode']
-        for check_season, after in ((season, episode), (season + 1, 0)):
-            items = self._season_episodes(tmdb_id, check_season)
-            wrong = [i for i in items if i['showtitle'] and
-                     _norm(i['showtitle']) != _norm(ended['showtitle'])]
-            if wrong:
-                self.log('Autoplay: TMDb id {} lists episodes of {}, not {}; '
-                         'skipping the same-show check.'.format(
-                             tmdb_id, wrong[0]['showtitle'], ended['showtitle']),
-                         xbmc.LOGWARNING)
-                return None
-            later = sorted((i for i in items
-                            if i['season'] == check_season and i['episode'] > after),
-                           key=lambda i: i['episode'])
-            if later:
-                nxt = later[0]
-                if self._aired(nxt.get('firstaired')):
-                    return {'showtitle': ended['showtitle'], 'tmdb_id': tmdb_id,
-                            'season': nxt['season'], 'episode': nxt['episode'], 'file': ''}
-                self.log('Autoplay: {} next episode S{:02d}E{:02d} airs {}; show is caught up.'.format(
-                    ended['showtitle'], nxt['season'], nxt['episode'],
-                    nxt.get('firstaired') or 'on an unknown date'))
-                return None
-        self.log('Autoplay: {} has no later episodes listed; show is caught up.'.format(
-            ended['showtitle']))
-        return None
-
-    def _next_show(self, ended):
-        if not self.snapshot:
-            self.log('Autoplay: the saved Up Next copy is empty.')
-            return None
-        key = _norm(ended['showtitle'])
-        index = next((n for n, item in enumerate(self.snapshot)
-                      if _norm(item['showtitle']) == key), None)
-        if index is None:
-            self.log('Autoplay: {} was not in Up Next; starting from the top of the row.'.format(
-                ended['showtitle']))
-            candidates = list(self.snapshot)
-        else:
-            candidates = self.snapshot[index + 1:]
-            if self._wrap():
-                candidates += self.snapshot[:index]
-        for item in candidates:
-            if _norm(item['showtitle']) in self.visited:
-                self.log('Autoplay: skipping {} (already played in this run).'.format(
-                    item['showtitle']))
-                continue
-            self.log('Autoplay: next show in Up Next is {} S{:02d}E{:02d}.'.format(
-                item['showtitle'], item['season'], item['episode']))
-            return item
-        return None
-
-    # ---- dialogs ----------------------------------------------------------
-
-    def _label(self, target):
-        return '{}  S{:02d}E{:02d}'.format(target['showtitle'], target['season'],
-                                           target['episode'])
-
-    def _countdown_dialog(self, target):
-        seconds = self._countdown()
-        dialog = xbmcgui.DialogProgress()
-        dialog.create('Up next', self._label(target))
-        try:
-            for remaining in range(seconds, 0, -1):
-                dialog.update(int(100 * (seconds - remaining) / seconds),
-                              '{}[CR]Playing in {}s. Cancel to stop.'.format(
-                                  self._label(target), remaining))
-                for _ in range(4):
-                    if dialog.iscanceled():
-                        return False
-                    if xbmc.Player().isPlaying():
-                        self.log('Autoplay: something started during the countdown; '
-                                 'standing down.')
-                        return False
-                    if self.monitor.waitForAbort(0.25):
-                        return False
-            return True
-        finally:
-            dialog.close()
-
-    def _still_watching(self, target):
-        self.log('Autoplay: {} automatic plays in a row; asking "Still watching?".'.format(
-            self.chain))
-        return xbmcgui.Dialog().yesno(
-            'Still watching?',
-            'Up next: {}'.format(self._label(target)),
-            nolabel='Stop', yeslabel='Keep watching',
-            autoclose=STILL_WATCHING_TIMEOUT_MS)
-
-    # ---- playing ----------------------------------------------------------
-
-    def _play_url(self, target):
-        params = _query(target.get('file'))
-        tmdb_id = target.get('tmdb_id') or params.get('tmdb_id')
-        if tmdb_id:
-            return TMDBH_BASE + '?' + urlencode({
-                'info': 'play', 'tmdb_type': 'tv', 'tmdb_id': tmdb_id,
-                'season': target['season'], 'episode': target['episode']})
-        return target.get('file') or ''
-
-    def _play(self, target):
-        url = self._play_url(target)
-        if not url:
-            self.log('Autoplay: no playable path for {}; stopping.'.format(
-                self._label(target)), xbmc.LOGWARNING)
-            return
-        self.chain += 1
-        self.visited.add(_norm(target['showtitle']))
-        self.last_fired = time.time()
-        self.awaiting_start = self.last_fired
-        self.log('Autoplay: playing {} (automatic play {} in a row) via RunPlugin({})'.format(
-            self._label(target), self.chain, url))
-        # RunPlugin, not PlayMedia: see "Freeze fix" at the top of this file.
-        xbmc.executebuiltin('RunPlugin({})'.format(url))
-
-    # ---- reading Kodi -----------------------------------------------------
-
-    def _ids(self, item):
-        # Show-level TMDb id: from the item's play path first, then uniqueids.
-        params = _query(item.get('file'))
-        uid = item.get('uniqueid') or {}
-        return (params.get('tmdb_id') or uid.get('tvshow.tmdb') or
-                uid.get('tmdb_tvshow') or '')
-
-    def _rpc(self, method, params, timeout):
-        # Runs JSON-RPC in a helper thread so a stuck add-on cannot stall the
-        # service loop. On timeout the thread is left to finish on its own.
-        box = {}
-
-        def worker():
-            box['result'] = self.jsonrpc(method, params)
-
-        thread = threading.Thread(target=worker, name='kodipersonal-autoplay-rpc')
-        thread.daemon = True
-        started = time.time()
-        thread.start()
-        thread.join(timeout)
-        if thread.is_alive():
-            self.log('Autoplay: {} did not answer within {}s; skipping it.'.format(
-                method, timeout), xbmc.LOGWARNING)
-            return {'error': 'timeout'}
-        took = time.time() - started
-        if took > 3:
-            self.log('Autoplay: {} took {:.1f}s.'.format(method, took))
-        return box.get('result') or {}
-
-    def _directory(self, path):
-        response = self._rpc('Files.GetDirectory', {
-            'directory': path, 'media': 'video', 'properties': DIRECTORY_PROPS},
-            RPC_TIMEOUT_LISTING)
-        if 'error' in response:
-            self.log('Autoplay: could not list {}: {}'.format(
-                path, response['error']), xbmc.LOGWARNING)
-            return []
-        items = []
-        for raw in (response.get('result') or {}).get('files') or []:
-            season = _as_int(raw.get('season'))
-            episode = _as_int(raw.get('episode'))
-            if season < 0 or episode < 0:
-                continue
-            items.append({
-                'showtitle': raw.get('showtitle') or raw.get('label') or '',
-                'season': season, 'episode': episode,
-                'firstaired': raw.get('firstaired') or '',
-                'file': raw.get('file') or '',
-                'tmdb_id': self._ids(raw)})
-        return items
-
-    def _read_up_next(self):
-        items = [i for i in self._directory(UP_NEXT_PATH) if i['showtitle']]
-        seen, ordered = set(), []
-        for item in items:  # one entry per show, row order kept
-            key = _norm(item['showtitle'])
-            if key not in seen:
-                seen.add(key)
-                ordered.append(item)
-        return ordered
-
-    def _playing_episode(self):
-        players = (self._rpc('Player.GetActivePlayers', {}, RPC_TIMEOUT_QUICK)
-                   .get('result') or [])
-        video = next((p for p in players if p.get('type') == 'video'), None)
-        if not video:
-            return None
-        item = (self._rpc('Player.GetItem', {
-            'playerid': video.get('playerid', 1),
-            'properties': PLAYER_PROPS}, RPC_TIMEOUT_QUICK).get('result') or {}).get('item') or {}
-        season = _as_int(item.get('season'))
-        episode = _as_int(item.get('episode'))
-        showtitle = item.get('showtitle') or ''
-        if not showtitle or season < 0 or episode < 1:
-            self.log('Autoplay: now playing is not a TV episode (type {}); ignoring.'.format(
-                item.get('type') or 'unknown'))
-            return None
-        uid = item.get('uniqueid') or {}
-        # Red Light episode items usually carry the show's TMDb id as "tmdb";
-        # prefer an explicit show id when one is present.
-        tmdb_id = uid.get('tvshow.tmdb') or uid.get('tmdb_tvshow') or uid.get('tmdb') or ''
-        return {'showtitle': showtitle, 'season': season, 'episode': episode,
-                'tmdb_id': str(tmdb_id) if tmdb_id else ''}
+        if waited >= QUIET_SECONDS:
+            self._start_plan()
